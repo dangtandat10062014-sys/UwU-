@@ -47,15 +47,26 @@ local UP_VECTOR = Vector3.new(0, 1, 0)
 
 local KILL_RADIUS_SQ = Config.KillAuraRadius * Config.KillAuraRadius
 
--- INF CHARGE ANIMATIONS
+-- INF CHARGE / PER-TOOL SHOVE ANIMATIONS
 local INF_IMMEDIATE = {
-	["15345113937"] = true, -- Shove
-	["15352533770"] = true  -- ShovePrepare
+	["15345113937"] = true, -- Default Shove
+	["15352533770"] = true  -- Default ShovePrepare
 }
 
 local INF_IGNORED = {
 	["12638400656"] = true, -- Equip
 	["12638401607"] = true  -- Hold
+}
+
+local ShoveToolNames = {
+	["Axe"] = true,
+	["Pickaxe"] = true,
+	["Forgehammer"] = true,
+	["Forge Hammer"] = true,
+	["ModernHammer"] = true,
+	["Sledgehammer"] = true,
+	["Shovel"] = true,
+	["Spade"] = true
 }
 
 local MeleeNames = {
@@ -67,7 +78,7 @@ local MeleeNames = {
 	["Stake"] = true, ["Spontoon"] = true, ["Baton"] = true, ["DoctorCane"] = true,
 	["DeliciousLeg"] = true, ["Machete"] = true, ["LeRevenant"] = true,
 	["Sledgehammer"] = true, ["Sword Bayonet"] = true, ["Lance"] = true,
-	["PocketKnife"] = true, ["Pocket Knife"] = true, ["Forgehammer"] = true, ["ModernHammer"] = true
+	["PocketKnife"] = true, ["Pocket Knife"] = true, ["Forgehammer"] = true, ["Forge Hammer"] = true, ["ModernHammer"] = true
 }
 
 -- STATE
@@ -109,11 +120,18 @@ local targetBuffer = {
 	{ Model = nil, Data = nil, DistSq = math.huge }
 }
 
--- INF CHARGE STATE
+-- INF CHARGE / PER-TOOL SHOVE STATE
 local InfAnimationConnection
 local InfScanGeneration = 0
 local InfLifecycleGeneration = 0
 local InfNearbyZombies = {}
+local toolShoveImmediateIds = {}
+local toolShoveAnimIds = {}
+
+local function extractAnimId(animation)
+	if not animation then return nil end
+	return tostring(animation.AnimationId):match("%d+")
+end
 
 local function hasTag(instance, tag)
 	if not instance then return false end
@@ -495,9 +513,237 @@ toggle("Zapper ESP", function(v) State.Zapper = v end)
 toggle("Shambler ESP", function(v) State.Shambler = v end)
 
 --=================================================
--- HITBOX EXPANDER (ANIMATION CHECK ONLY - NO HITZOMBIE GATE)
+-- HITBOX EXPANDER (EXPANDS HIT RANGE ON SWING)
 --=================================================
+local v12ActiveFlag = false
+local v12GetRange = function() return 16 end
+local v12Config = {
+	MaxCleaveTargets = 5,
+	UseWeaponMaxHits = true,
+	TargetHead = true,
+	RepeatHits = 2,
+	SwingCategory = "Over",
+	SwingDirections = { "Up", "Left", "Right" }
+}
+local v12Weapon = nil
+local v12ZombieList = {}
+local v12ZombieCache = {}
+local v12TargetBuffer = {}
+local v12Reentrant = false
+local v12DirIndex = 0
+local v12HookInstalled = false
+
+local function v12HasTag(instance, tag)
+	if not instance then return false end
+	local ok, res = pcall(function()
+		return CollectionService:HasTag(instance, tag)
+	end)
+	return ok and res
+end
+
+local function v12CleanupZombie(model)
+	local data = v12ZombieCache[model]
+	if not data then return end
+	local index = data.Index
+	local lastIndex = #v12ZombieList
+	if index ~= lastIndex then
+		local lastData = v12ZombieList[lastIndex]
+		v12ZombieList[index] = lastData
+		lastData.Index = index
+	end
+	v12ZombieList[lastIndex] = nil
+	v12ZombieCache[model] = nil
+	if data.ConnDied then data.ConnDied:Disconnect() end
+	if data.ConnAncestry then data.ConnAncestry:Disconnect() end
+end
+
+local function v12CacheZombie(model)
+	if not model or not model:IsA("Model") or v12ZombieCache[model] then return end
+	task.defer(function()
+		if not model.Parent or v12ZombieCache[model] then return end
+		local humanoid = model:FindFirstChild("Zombie") or model:FindFirstChildOfClass("Humanoid")
+		local hrp = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso") or model:FindFirstChild("Head")
+		if not (humanoid and hrp) then return end
+		local orig = model:FindFirstChild("Orig")
+		local index = #v12ZombieList + 1
+		local data = {
+			Index = index,
+			Model = model,
+			Humanoid = humanoid,
+			HRP = hrp,
+			Head = model:FindFirstChild("Head") or hrp,
+			TargetEntity = (orig and orig:IsA("ObjectValue") and orig.Value) or model
+		}
+		data.ConnDied = humanoid.Died:Connect(function() v12CleanupZombie(model) end)
+		data.ConnAncestry = model.AncestryChanged:Connect(function(_, parent)
+			if not parent then v12CleanupZombie(model) end
+		end)
+		v12ZombieList[index] = data
+		v12ZombieCache[model] = data
+	end)
+end
+
+local function v12NextDirection()
+	v12DirIndex = (v12DirIndex % #v12Config.SwingDirections) + 1
+	return v12Config.SwingDirections[v12DirIndex]
+end
+
+local function v12GetMaxTargets(weaponData)
+	local maxTargets = v12Config.UseWeaponMaxHits and weaponData.BaseMaxHits or v12Config.MaxCleaveTargets
+	if v12Config.UseWeaponMaxHits then
+		if v12HasTag(weaponData.Char, "Charging") then maxTargets += 2 end
+		if weaponData.HitBuff then maxTargets += weaponData.HitBuff.Value end
+	end
+	maxTargets = math.max(1, math.floor(maxTargets))
+	while #v12TargetBuffer < maxTargets do
+		table.insert(v12TargetBuffer, { Model = nil, Data = nil, DistSq = math.huge })
+	end
+	return maxTargets
+end
+
+local function v12GetHeadTarget(data, fallbackModel)
+	local headPart = data.Head
+	if not headPart or not headPart.Parent then
+		headPart = (data.Model and data.Model:FindFirstChild("Head"))
+			or (fallbackModel and fallbackModel:FindFirstChild("Head"))
+			or data.HRP
+	end
+	return headPart
+end
+
+local function v12ExpandHitboxOnSwing(weaponData, swingDirOverride)
+	if not v12ActiveFlag or v12Reentrant then return end
+	if not weaponData or not weaponData.Tool.Parent or weaponData.Tool.Parent ~= Player.Character then return end
+
+	local myPos = weaponData.HRP.Position
+	local mx, my, mz = myPos.X, myPos.Y, myPos.Z
+	local maxTargets = v12GetMaxTargets(weaponData)
+	local range = v12GetRange()
+	local rangeSquared = range * range
+
+	for i = 1, maxTargets do
+		v12TargetBuffer[i].DistSq = math.huge
+		v12TargetBuffer[i].Model = nil
+		v12TargetBuffer[i].Data = nil
+	end
+
+	local count = 0
+	for i = #v12ZombieList, 1, -1 do
+		local data = v12ZombieList[i]
+		local model = data.Model
+		if model.Parent and data.Humanoid.Health > 0 then
+			local entity = data.TargetEntity or model
+			if not v12HasTag(entity, "Invincible") then
+				local p = data.HRP.Position
+				local dx, dy, dz = p.X - mx, p.Y - my, p.Z - mz
+				local distSq = dx * dx + dy * dy + dz * dz
+
+				if distSq <= rangeSquared and distSq < v12TargetBuffer[maxTargets].DistSq then
+					local insertIndex = maxTargets
+					for j = 1, maxTargets do
+						if distSq < v12TargetBuffer[j].DistSq then
+							insertIndex = j
+							break
+						end
+					end
+					for j = maxTargets, insertIndex + 1, -1 do
+						local previous = v12TargetBuffer[j - 1]
+						local current = v12TargetBuffer[j]
+						current.Model = previous.Model
+						current.Data = previous.Data
+						current.DistSq = previous.DistSq
+					end
+					local slot = v12TargetBuffer[insertIndex]
+					slot.Model = model
+					slot.Data = data
+					slot.DistSq = distSq
+					if count < maxTargets then
+						count += 1
+					end
+				end
+			end
+		else
+			v12CleanupZombie(model)
+		end
+	end
+
+	if count <= 0 then return end
+
+	local remoteEvent = weaponData.Remote
+	local isBayonet = weaponData.IsBayonet
+	local swingType = isBayonet and "Up" or (swingDirOverride or v12NextDirection())
+	local useHead = v12Config.TargetHead ~= false
+	local partName = useHead and "Head" or "HumanoidRootPart"
+	local repeatCount = math.max(1, math.floor(v12Config.RepeatHits or 1))
+
+	v12Reentrant = true
+	pcall(function()
+		for _ = 1, repeatCount do
+			if not isBayonet then
+				remoteEvent:FireServer("Swing", v12Config.SwingCategory, swingType)
+			end
+			for i = 1, count do
+				local slot = v12TargetBuffer[i]
+				local data = slot.Data
+				if not data then continue end
+				local targetEntity = data.TargetEntity or slot.Model
+				local aimPart = useHead and v12GetHeadTarget(data, slot.Model) or data.HRP
+				if not aimPart then continue end
+
+				local basePos = aimPart.Position
+				local rx = basePos.X + math.random(-10, 10) * 0.01
+				local ry = basePos.Y + math.random(-10, 10) * 0.01
+				local rz = basePos.Z + math.random(-10, 10) * 0.01
+				local randPos = Vector3.new(rx, ry, rz)
+
+				if isBayonet then
+					remoteEvent:FireServer("Bayonet_HitZombie", targetEntity, randPos, useHead, partName, swingType)
+				else
+					local dx, dy, dz = rx - mx, ry - my, rz - mz
+					local distSq = dx * dx + dy * dy + dz * dz
+					local scale = distSq > 1 and (25 / math.sqrt(distSq)) or 25
+					remoteEvent:FireServer(
+						"HitZombieZM",
+						targetEntity,
+						randPos,
+						useHead,
+						Vector3.new(dx * scale, dy * scale, dz * scale),
+						partName,
+						Vector3.new(0, 1, 0),
+						swingType
+					)
+				end
+			end
+		end
+	end)
+	v12Reentrant = false
+end
+
+local function installV12RemoteHook()
+	if v12HookInstalled or typeof(hookmetamethod) ~= "function" then return end
+	v12HookInstalled = true
+	local oldNamecall
+	oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+		if not v12Reentrant and v12ActiveFlag and getnamecallmethod() == "FireServer" then
+			local w = v12Weapon
+			if w and self == w.Remote then
+				local action = select(1, ...)
+				if action == "Swing" then
+					local dirArg = select(3, ...)
+					task.defer(v12ExpandHitboxOnSwing, w, typeof(dirArg) == "string" and dirArg or nil)
+				elseif action == "ThrustBayonet" then
+					task.defer(v12ExpandHitboxOnSwing, w, "Up")
+				end
+			end
+		end
+		return oldNamecall(self, ...)
+	end)
+end
+
+installV12RemoteHook()
+
 local function hideV12Script()
+	v12ActiveFlag = false
 	if shared.MSStorenV12Cleanup then
 		pcall(shared.MSStorenV12Cleanup)
 		shared.MSStorenV12Cleanup = nil
@@ -511,116 +757,23 @@ end
 local function showV12Script()
 	hideV12Script()
 
-	local RunService = game:GetService("RunService")
 	local UserInputService = game:GetService("UserInputService")
-	local CollectionService = game:GetService("CollectionService")
 	local StarterGui = game:GetService("StarterGui")
 
-	if shared.MSStorenV12Cleanup then
-		pcall(shared.MSStorenV12Cleanup)
-	end
-
-	local oldGui = PlayerGui:FindFirstChild("MSStorenV12")
-	if oldGui then
-		oldGui:Destroy()
-	end
-
-	local Config = {
-		AuraEnabled = false,
-		AuraRange = 16,
-		AuraSpeed = 0.12,
-		MaxCleaveTargets = 5,
-		UseWeaponMaxHits = true,
-		TargetHead = true,
-		RepeatHits = 2
-	}
-
-	-- Non-swing / idle / equip / hold / prepare animation IDs
-	local IgnoredAnimations = {
-		["14284628642"] = true, -- ChargeHoldLeft
-		["14284637480"] = true, -- ChargeHoldRight
-		["14292851633"] = true, -- ChargePrepareLeft
-		["14292892349"] = true, -- ChargePrepareRight
-		["12591935998"] = true, -- Equip
-		["12591931441"] = true, -- Hold
-		["12591934696"] = true, -- HoldLeft
-		["12591937154"] = true, -- HoldRight
-		["12591946055"] = true, -- HoldThrust
-		["12591942951"] = true, -- HoldUp
-		["12591944118"] = true, -- PrepareDown
-		["12591932646"] = true, -- PrepareLeft
-		["12591941810"] = true, -- PrepareRight
-		["12591945044"] = true  -- PrepareThrust
-	}
-
-	local BlockedAnimNameKeywords = {
-		"idle", "hold", "equip", "unequip", "walk", "run", "reload", "inspect", "block", "brace"
-	}
-
-	local MeleeNames = {
-		["Sabre"] = true,
-		["Heavy Sabre"] = true,
-		["CaptainSabre"] = true,
-		["Arming Sword"] = true,
-		["Captain's Arming Sword"] = true,
-		["Arming Sword w_ Shield"] = true,
-		["Sword & Shield"] = true,
-		["Axe"] = true,
-		["BoardingAxe"] = true,
-		["BoardingPike"] = true,
-		["HandAxe"] = true,
-		["Pickaxe"] = true,
-		["Poleaxe"] = true,
-		["Spade"] = true,
-		["Shovel"] = true,
-		["Stake"] = true,
-		["Spontoon"] = true,
-		["Baton"] = true,
-		["DoctorCane"] = true,
-		["DeliciousLeg"] = true,
-		["Machete"] = true,
-		["LeRevenant"] = true,
-		["Sledgehammer"] = true,
-		["Sword Bayonet"] = true,
-		["Lance"] = true,
-		["PocketKnife"] = true,
-		["Pocket Knife"] = true,
-		["Forgehammer"] = true,
-		["ModernHammer"] = true
-	}
-
-	local currentWeapon = nil
-	local lastAttack = 0
-	local zombieList = {}
-	local zombieCache = {}
 	local globalConns = {}
 	local charConns = {}
-	local animationConns = {}
 	local zombieConns = {}
 	local guiConns = {}
-	local activeTracks = {}
-	local toolAttackAnimIds = {}
-	local targetBuffer = {}
 	local destroyed = false
-	local currentAnimator = nil
 	local respawnGen = 0
+
+	v12ActiveFlag = true
 
 	local function addConnection(list, connection)
 		if connection then
 			table.insert(list, connection)
 		end
 		return connection
-	end
-
-	local function removeConnection(list, connection)
-		if not connection then return end
-		local index = table.find(list, connection)
-		if index then
-			table.remove(list, index)
-		end
-		pcall(function()
-			connection:Disconnect()
-		end)
 	end
 
 	local function disconnectList(list)
@@ -642,14 +795,6 @@ local function showV12Script()
 		end)
 	end
 
-	local function hasTag(instance, tag)
-		if not instance then return false end
-		local success, result = pcall(function()
-			return CollectionService:HasTag(instance, tag)
-		end)
-		return success and result
-	end
-
 	local GUI = Instance.new("ScreenGui")
 	GUI.Name = "MSStorenV12"
 	GUI.ResetOnSpawn = false
@@ -659,8 +804,8 @@ local function showV12Script()
 
 	local Main = Instance.new("Frame")
 	Main.Name = "Main"
-	Main.Size = UDim2.new(0, 280, 0, 195)
-	Main.Position = UDim2.new(0.5, -140, 0.5, -97.5)
+	Main.Size = UDim2.new(0, 280, 0, 145)
+	Main.Position = UDim2.new(0.5, -140, 0.5, -72.5)
 	Main.BackgroundColor3 = Color3.fromRGB(17, 17, 22)
 	Main.BorderSizePixel = 0
 	Main.Active = true
@@ -735,9 +880,9 @@ local function showV12Script()
 		button.TextColor3 = Color3.new(1, 1, 1)
 		button.Parent = Main
 
-		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(0, 6)
-		corner.Parent = button
+		local cornerObj = Instance.new("UICorner")
+		cornerObj.CornerRadius = UDim.new(0, 6)
+		cornerObj.Parent = button
 
 		return button
 	end
@@ -745,136 +890,8 @@ local function showV12Script()
 	local AuraButton = createButton("AuraButton", 43)
 
 	local function updateButtons()
-		AuraButton.Text = "AURA (ANIM / HEAD): " .. (Config.AuraEnabled and "ON" or "OFF")
-		AuraButton.BackgroundColor3 = Config.AuraEnabled and Color3.fromRGB(155, 20, 30) or Color3.fromRGB(38, 38, 45)
-	end
-
-	local function getAnimationId(animation)
-		if not animation then return nil end
-		return tostring(animation.AnimationId):match("%d+")
-	end
-
-	local function isBlockedAnimationName(name)
-		if not name then return false end
-		local lower = string.lower(name)
-		for _, kw in ipairs(BlockedAnimNameKeywords) do
-			if string.find(lower, kw, 1, true) then
-				return true
-			end
-		end
-		return false
-	end
-
-	-- Collect attack animation IDs from the equipped tool's Animations folder/descendants
-	local function rebuildToolAttackAnimations(tool)
-		table.clear(toolAttackAnimIds)
-		if not tool then return end
-
-		local animFolder = tool:FindFirstChild("Animations")
-		local searchRoot = animFolder or tool
-
-		for _, obj in ipairs(searchRoot:GetDescendants()) do
-			if obj:IsA("Animation") then
-				local id = getAnimationId(obj)
-				if id and not IgnoredAnimations[id] and not isBlockedAnimationName(obj.Name) then
-					toolAttackAnimIds[id] = true
-				end
-			end
-		end
-	end
-
-	local function isAllowedAnimationInTool(tool, animation)
-		if not tool or not animation then return false end
-		local id = getAnimationId(animation)
-		if not id or IgnoredAnimations[id] then return false end
-		if isBlockedAnimationName(animation.Name) then return false end
-
-		if next(toolAttackAnimIds) ~= nil then
-			return toolAttackAnimIds[id] == true
-		end
-
-		local folder = tool:FindFirstChild("Animations")
-		if folder and animation:IsDescendantOf(folder) then
-			return true
-		end
-		return animation:IsDescendantOf(tool)
-	end
-
-	local function registerTrack(track, tool)
-		if not track or not tool then return end
-		if not isAllowedAnimationInTool(tool, track.Animation) then return end
-		activeTracks[track] = tool
-	end
-
-	local function hasValidAnimationForCurrentTool()
-		if not currentWeapon then return false end
-		local tool = currentWeapon.Tool
-		if not tool or tool.Parent ~= Player.Character then return false end
-
-		for track, ownerTool in pairs(activeTracks) do
-			if ownerTool == tool then
-				local playing = false
-				local ok = pcall(function()
-					playing = track.IsPlaying
-				end)
-				if ok and playing and isAllowedAnimationInTool(tool, track.Animation) then
-					return true
-				elseif not playing then
-					activeTracks[track] = nil
-				end
-			end
-		end
-		return false
-	end
-
-	local function refreshPlayingTracks()
-		if not currentAnimator or not currentWeapon then return end
-		for _, track in ipairs(currentAnimator:GetPlayingAnimationTracks()) do
-			registerTrack(track, currentWeapon.Tool)
-		end
-	end
-
-	local function bindAnimator(char)
-		disconnectList(animationConns)
-		table.clear(activeTracks)
-		currentAnimator = nil
-
-		local humanoid = char and char:FindFirstChildOfClass("Humanoid")
-		if not humanoid then return end
-
-		local animator = humanoid:FindFirstChildOfClass("Animator") or humanoid:WaitForChild("Animator", 5)
-		if not animator then return end
-
-		currentAnimator = animator
-
-		addConnection(animationConns, animator.AnimationPlayed:Connect(function(track)
-			local tool = char:FindFirstChildOfClass("Tool")
-			if not tool then return end
-			registerTrack(track, tool)
-
-			local stopConnection
-			stopConnection = track.Stopped:Connect(function()
-				activeTracks[track] = nil
-				removeConnection(animationConns, stopConnection)
-			end)
-			addConnection(animationConns, stopConnection)
-		end))
-	end
-
-	local function getSwingArgs(tool)
-		local anims = tool:FindFirstChild("Animations")
-		if anims then
-			if anims:FindFirstChild("SwingRight") then
-				return "Side", "Right"
-			elseif anims:FindFirstChild("SwingLeft") then
-				return "Side", "Left"
-			elseif anims:FindFirstChild("SwingDown") then
-				return "Over", "Up"
-			elseif anims:FindFirstChild("Thrust") then
-				return "Down", "Down"
-			end
-		end
-		return "Side", "Right"
+		AuraButton.Text = "HITBOX EXPANDER: " .. (v12ActiveFlag and "ON" or "OFF")
+		AuraButton.BackgroundColor3 = v12ActiveFlag and Color3.fromRGB(155, 20, 30) or Color3.fromRGB(38, 38, 45)
 	end
 
 	local function isBayonetReady(tool, config)
@@ -889,7 +906,7 @@ local function showV12Script()
 		if detachName then
 			local backpack = Player:FindFirstChild("Backpack")
 			local detachTool = backpack and backpack:FindFirstChild(detachName)
-			if detachTool and not hasTag(detachTool, "GrayoutTool") then
+			if detachTool and not v12HasTag(detachTool, "GrayoutTool") then
 				return false
 			end
 
@@ -910,7 +927,7 @@ local function showV12Script()
 	end
 
 	local function updateEquippedTool(char)
-		currentWeapon = nil
+		v12Weapon = nil
 		if not char then return end
 
 		local tool = char:FindFirstChildOfClass("Tool")
@@ -926,94 +943,35 @@ local function showV12Script()
 		local isBayonet = not isMelee and isBayonetReady(tool, config)
 
 		if isMelee or isBayonet then
-			rebuildToolAttackAnimations(tool)
-			local swingCat, swingType = getSwingArgs(tool)
-			currentWeapon = {
+			v12Weapon = {
 				Tool = tool,
 				Remote = remote,
 				HRP = hrp,
 				Char = char,
 				IsBayonet = isBayonet,
-				SwingCat = swingCat,
-				SwingType = isBayonet and "Up" or swingType,
-				BaseMaxHits = (config and config:GetAttribute("MaxHits")) or Config.MaxCleaveTargets,
+				BaseMaxHits = (config and config:GetAttribute("MaxHits")) or v12Config.MaxCleaveTargets,
 				HitBuff = tool:FindFirstChild("HitIncreaseBuff")
 			}
-			refreshPlayingTracks()
 		end
 	end
 
-	local function cleanupZombie(model)
-		local data = zombieCache[model]
-		if not data then return end
-
-		local index = data.Index
-		local lastIndex = #zombieList
-		if index ~= lastIndex then
-			local lastData = zombieList[lastIndex]
-			zombieList[index] = lastData
-			lastData.Index = index
-		end
-		zombieList[lastIndex] = nil
-		zombieCache[model] = nil
-
-		if data.ConnDied then data.ConnDied:Disconnect() end
-		if data.ConnAncestry then data.ConnAncestry:Disconnect() end
-	end
-
-	local function cacheZombie(model)
-		if not model or not model:IsA("Model") or zombieCache[model] then return end
-		task.defer(function()
-			if not model.Parent or zombieCache[model] then return end
-			local humanoid = model:FindFirstChild("Zombie") or model:FindFirstChildOfClass("Humanoid")
-			local hrp = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso") or model:FindFirstChild("Head")
-			if not (humanoid and hrp) then return end
-
-			local orig = model:FindFirstChild("Orig")
-			local index = #zombieList + 1
-			local data = {
-				Index = index,
-				Model = model,
-				Humanoid = humanoid,
-				HRP = hrp,
-				Head = model:FindFirstChild("Head") or hrp,
-				TargetEntity = (orig and orig:IsA("ObjectValue") and orig.Value) or model
-			}
-
-			data.ConnDied = humanoid.Died:Connect(function()
-				cleanupZombie(model)
-			end)
-			data.ConnAncestry = model.AncestryChanged:Connect(function(_, parent)
-				if not parent then
-					cleanupZombie(model)
-				end
-			end)
-
-			zombieList[index] = data
-			zombieCache[model] = data
-		end)
-	end
-
-	local function resyncAuraState()
+	local function resyncHitboxState()
 		if Player.Character then
-			bindAnimator(Player.Character)
 			updateEquippedTool(Player.Character)
-			refreshPlayingTracks()
 		end
 		local zFolder = workspace:FindFirstChild("Zombies")
 		if zFolder then
 			for _, ch in ipairs(zFolder:GetChildren()) do
-				cacheZombie(ch)
+				v12CacheZombie(ch)
 			end
 		end
-		lastAttack = 0
 	end
 
 	addConnection(guiConns, AuraButton.MouseButton1Click:Connect(function()
-		Config.AuraEnabled = not Config.AuraEnabled
+		v12ActiveFlag = not v12ActiveFlag
 		updateButtons()
-		if Config.AuraEnabled then
-			resyncAuraState()
+		if v12ActiveFlag then
+			resyncHitboxState()
 		end
 	end))
 
@@ -1119,17 +1077,13 @@ local function showV12Script()
 		end
 	end
 
-	local getRange = createSlider("RANGE", 84, 1, 35, 16, 0)
-	local getSpeed = createSlider("SPEED", 139, 0.05, 1, 0.12, 2)
+	v12GetRange = createSlider("RANGE", 84, 1, 35, 16, 0)
 
 	local function setupCharacter(char)
 		respawnGen += 1
 		local myGen = respawnGen
 		disconnectList(charConns)
-		disconnectList(animationConns)
-		table.clear(activeTracks)
-		currentAnimator = nil
-		currentWeapon = nil
+		v12Weapon = nil
 		if destroyed or not char then return end
 
 		task.spawn(function()
@@ -1137,8 +1091,6 @@ local function showV12Script()
 			local head = char:WaitForChild("Head", 10)
 			local humanoid = char:WaitForChild("Humanoid", 10)
 			if destroyed or respawnGen ~= myGen or not hrp or not head or not humanoid then return end
-
-			bindAnimator(char)
 
 			addConnection(charConns, char.ChildAdded:Connect(function(child)
 				if child:IsA("Tool") then
@@ -1152,11 +1104,6 @@ local function showV12Script()
 
 			addConnection(charConns, char.ChildRemoved:Connect(function(child)
 				if child:IsA("Tool") then
-					for track, ownerTool in pairs(activeTracks) do
-						if ownerTool == child then
-							activeTracks[track] = nil
-						end
-					end
 					task.defer(function()
 						if not destroyed and respawnGen == myGen then
 							updateEquippedTool(char)
@@ -1166,9 +1113,6 @@ local function showV12Script()
 			end))
 
 			updateEquippedTool(char)
-			if Config.AuraEnabled then
-				lastAttack = 0
-			end
 		end)
 	end
 
@@ -1180,10 +1124,10 @@ local function showV12Script()
 	local function bindZombiesFolder(folder)
 		disconnectList(zombieConns)
 		if not folder then return end
-		addConnection(zombieConns, folder.ChildAdded:Connect(cacheZombie))
-		addConnection(zombieConns, folder.ChildRemoved:Connect(cleanupZombie))
+		addConnection(zombieConns, folder.ChildAdded:Connect(v12CacheZombie))
+		addConnection(zombieConns, folder.ChildRemoved:Connect(v12CleanupZombie))
 		for _, child in ipairs(folder:GetChildren()) do
-			cacheZombie(child)
+			v12CacheZombie(child)
 		end
 	end
 
@@ -1201,190 +1145,29 @@ local function showV12Script()
 	addConnection(globalConns, workspace.ChildRemoved:Connect(function(child)
 		if child.Name == "Zombies" then
 			disconnectList(zombieConns)
-			for i = #zombieList, 1, -1 do
-				cleanupZombie(zombieList[i].Model)
+			for i = #v12ZombieList, 1, -1 do
+				v12CleanupZombie(v12ZombieList[i].Model)
 			end
-		end
-	end))
-
-	local function getEffectiveMaxTargets(weaponData)
-		local maxTargets = Config.UseWeaponMaxHits and weaponData.BaseMaxHits or Config.MaxCleaveTargets
-		if Config.UseWeaponMaxHits then
-			if hasTag(weaponData.Char, "Charging") then
-				maxTargets += 2
-			end
-			if weaponData.HitBuff then
-				maxTargets += weaponData.HitBuff.Value
-			end
-		end
-		maxTargets = math.max(1, math.floor(maxTargets))
-		while #targetBuffer < maxTargets do
-			table.insert(targetBuffer, { Model = nil, Data = nil, DistSq = math.huge })
-		end
-		return maxTargets
-	end
-
-	local function getHeadTarget(data, fallbackModel)
-		local headPart = data.Head
-		if not headPart or not headPart.Parent then
-			headPart = (data.Model and data.Model:FindFirstChild("Head"))
-				or (fallbackModel and fallbackModel:FindFirstChild("Head"))
-				or data.HRP
-		end
-		return headPart
-	end
-
-	local function performAttack(count, weaponData, mx, my, mz)
-		local remoteEvent = weaponData.Remote
-		local isBayonet = weaponData.IsBayonet
-		local swingType = weaponData.SwingType
-		local useHead = Config.TargetHead ~= false
-		local partName = useHead and "Head" or "HumanoidRootPart"
-		local repeatCount = math.max(1, math.floor(Config.RepeatHits or 1))
-
-		for _ = 1, repeatCount do
-			if isBayonet then
-				remoteEvent:FireServer("ThrustBayonet", swingType)
-			else
-				remoteEvent:FireServer("PrepareSwing")
-				remoteEvent:FireServer("Swing", weaponData.SwingCat, swingType)
-			end
-
-			for i = 1, count do
-				local slot = targetBuffer[i]
-				local data = slot.Data
-				if not data then continue end
-
-				local targetEntity = data.TargetEntity or slot.Model
-				local aimPart = useHead and getHeadTarget(data, slot.Model) or data.HRP
-				if not aimPart then continue end
-
-				local basePos = aimPart.Position
-				local rx = basePos.X + math.random(-10, 10) * 0.01
-				local ry = basePos.Y + math.random(-10, 10) * 0.01
-				local rz = basePos.Z + math.random(-10, 10) * 0.01
-				local randPos = Vector3.new(rx, ry, rz)
-
-				if isBayonet then
-					remoteEvent:FireServer("Bayonet_HitZombie", targetEntity, randPos, useHead, partName, swingType)
-				else
-					local dx = rx - mx
-					local dy = ry - my
-					local dz = rz - mz
-					local distSq = dx * dx + dy * dy + dz * dz
-					local scale = distSq > 1 and (25 / math.sqrt(distSq)) or 25
-					remoteEvent:FireServer(
-						"HitZombieZM",
-						targetEntity,
-						randPos,
-						useHead,
-						Vector3.new(dx * scale, dy * scale, dz * scale),
-						partName,
-						Vector3.new(0, 1, 0),
-						swingType
-					)
-				end
-			end
-		end
-	end
-
-	addConnection(globalConns, RunService.Heartbeat:Connect(function()
-		if destroyed then return end
-		if not Config.AuraEnabled then return end
-
-		local weaponData = currentWeapon
-		if not weaponData then return end
-		if not hasValidAnimationForCurrentTool() then return end
-
-		local now = os.clock()
-		local attackSpeed = getSpeed()
-		if now - lastAttack < attackSpeed then return end
-
-		if not weaponData.Tool.Parent or weaponData.Tool.Parent ~= Player.Character then
-			currentWeapon = nil
-			return
-		end
-
-		local myPos = weaponData.HRP.Position
-		local mx, my, mz = myPos.X, myPos.Y, myPos.Z
-		local maxTargets = getEffectiveMaxTargets(weaponData)
-		local range = getRange()
-		local rangeSquared = range * range
-
-		for i = 1, maxTargets do
-			targetBuffer[i].DistSq = math.huge
-			targetBuffer[i].Model = nil
-			targetBuffer[i].Data = nil
-		end
-
-		local count = 0
-		for i = #zombieList, 1, -1 do
-			local data = zombieList[i]
-			local model = data.Model
-			if model.Parent and data.Humanoid.Health > 0 then
-				local p = data.HRP.Position
-				local dx = p.X - mx
-				local dy = p.Y - my
-				local dz = p.Z - mz
-				local distSq = dx * dx + dy * dy + dz * dz
-
-				if distSq <= rangeSquared and distSq < targetBuffer[maxTargets].DistSq then
-					local entity = data.TargetEntity or model
-					if not hasTag(entity, "Invincible") then
-						local insertIndex = maxTargets
-						for j = 1, maxTargets do
-							if distSq < targetBuffer[j].DistSq then
-								insertIndex = j
-								break
-							end
-						end
-						for j = maxTargets, insertIndex + 1, -1 do
-							local previous = targetBuffer[j - 1]
-							local current = targetBuffer[j]
-							current.Model = previous.Model
-							current.Data = previous.Data
-							current.DistSq = previous.DistSq
-						end
-						local slot = targetBuffer[insertIndex]
-						slot.Model = model
-						slot.Data = data
-						slot.DistSq = distSq
-						if count < maxTargets then
-							count += 1
-						end
-					end
-				end
-			else
-				cleanupZombie(model)
-			end
-		end
-
-		if count > 0 then
-			lastAttack = now
-			performAttack(count, weaponData, mx, my, mz)
 		end
 	end))
 
 	local function cleanup()
 		if destroyed then return end
 		destroyed = true
+		v12ActiveFlag = false
 		respawnGen += 1
 
 		disconnectList(globalConns)
 		disconnectList(charConns)
-		disconnectList(animationConns)
 		disconnectList(zombieConns)
 		disconnectList(guiConns)
 
-		for i = #zombieList, 1, -1 do
-			cleanupZombie(zombieList[i].Model)
+		for i = #v12ZombieList, 1, -1 do
+			v12CleanupZombie(v12ZombieList[i].Model)
 		end
 
-		table.clear(activeTracks)
-		table.clear(toolAttackAnimIds)
-		table.clear(targetBuffer)
-		currentWeapon = nil
-		currentAnimator = nil
+		table.clear(v12TargetBuffer)
+		v12Weapon = nil
 
 		if GUI then
 			GUI:Destroy()
@@ -1543,20 +1326,52 @@ task.spawn(function()
 end)
 
 --=================================================
--- NO CHARGE NEED - FORGEHAMMER
+-- NO CHARGE NEED - PER-TOOL SHOVE (AXE, PICKAXE, FORGEHAMMER)
 --=================================================
-local function getForgehammer()
+local function getActiveShoveTool()
 	local character = Player.Character
-	local tool = character and character:FindFirstChild("Forgehammer")
+	local tool = character and character:FindFirstChildOfClass("Tool")
 	if tool and tool:IsA("Tool") then
-		return tool
+		if ShoveToolNames[tool.Name] or tool:FindFirstChild("Animations", true) then
+			return tool
+		end
 	end
 	return nil
 end
 
-local function getForgehammerRemote()
-	local tool = getForgehammer()
-	local remote = tool and tool:FindFirstChild("RemoteEvent", true)
+local function rebuildToolShoveAnimations(tool)
+	table.clear(toolShoveImmediateIds)
+	table.clear(toolShoveAnimIds)
+	if not tool then return end
+
+	for id, v in pairs(INF_IMMEDIATE) do
+		if v then
+			toolShoveImmediateIds[id] = true
+			toolShoveAnimIds[id] = true
+		end
+	end
+
+	local folder = tool:FindFirstChild("Animations", true)
+	local searchRoot = folder or tool
+	for _, object in ipairs(searchRoot:GetDescendants()) do
+		if object:IsA("Animation") then
+			local id = extractAnimId(object)
+			if id and not INF_IGNORED[id] then
+				local lowerName = string.lower(object.Name)
+				if string.find(lowerName, "shove", 1, true) then
+					toolShoveAnimIds[id] = true
+					toolShoveImmediateIds[id] = true
+				elseif ShoveToolNames[tool.Name] then
+					toolShoveAnimIds[id] = true
+				end
+			end
+		end
+	end
+end
+
+local function getShoveToolRemote(tool)
+	local activeTool = tool or getActiveShoveTool()
+	local remote = activeTool and activeTool:FindFirstChild("RemoteEvent", true)
 	if remote and remote:IsA("RemoteEvent") then
 		return remote
 	end
@@ -1583,9 +1398,10 @@ local function scanInfZombies()
 	end
 end
 
-local function pushInfZombies()
+local function pushInfZombies(tool)
 	if not State.InfCharge then return end
-	local remote = getForgehammerRemote()
+	local activeTool = tool or getActiveShoveTool()
+	local remote = getShoveToolRemote(activeTool)
 	local character = Player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	local zombies = Workspace:FindFirstChild("Zombies")
@@ -1630,19 +1446,24 @@ local function disconnectInfAnimation()
 	end
 end
 
-local function isForgehammerAnimation(animation)
-	local tool = getForgehammer()
+local function isToolShoveAnimation(tool, animation)
 	if not tool or not animation then return false end
-	local folder = tool:FindFirstChild("Animations", true)
-	if not folder then return false end
-	local playedId = animation.AnimationId:match("%d+")
+	local playedId = extractAnimId(animation)
 	if not playedId or INF_IGNORED[playedId] then return false end
 
-	for _, object in ipairs(folder:GetDescendants()) do
-		if object:IsA("Animation") then
-			local toolId = object.AnimationId:match("%d+")
-			if toolId == playedId then
-				return true, playedId
+	if toolShoveAnimIds[playedId] then
+		return true, playedId, toolShoveImmediateIds[playedId] == true
+	end
+
+	local folder = tool:FindFirstChild("Animations", true)
+	if folder then
+		for _, object in ipairs(folder:GetDescendants()) do
+			if object:IsA("Animation") then
+				local toolId = extractAnimId(object)
+				if toolId == playedId then
+					local isImmediate = string.find(string.lower(object.Name), "shove", 1, true) ~= nil
+					return true, playedId, isImmediate
+				end
 			end
 		end
 	end
@@ -1659,19 +1480,29 @@ local function connectInfAnimation()
 	local animator = humanoid:FindFirstChildOfClass("Animator") or humanoid:WaitForChild("Animator", 5)
 	if not animator or not State.InfCharge then return end
 
+	local equipped = getActiveShoveTool()
+	if equipped then
+		rebuildToolShoveAnimations(equipped)
+	end
+
 	InfAnimationConnection = animator.AnimationPlayed:Connect(function(track)
-		if not State.InfCharge or not getForgehammer() then return end
+		if not State.InfCharge then return end
+		local activeTool = getActiveShoveTool()
+		if not activeTool then return end
+		rebuildToolShoveAnimations(activeTool)
+
 		local animation = track.Animation
 		if not animation then return end
-		local valid, animationId = isForgehammerAnimation(animation)
+		local valid, animationId, isImmediate = isToolShoveAnimation(activeTool, animation)
 		if not valid then return end
 		local lifecycle = InfLifecycleGeneration
-		local delayTime = INF_IMMEDIATE[animationId] and 0 or INF_NORMAL_DELAY
+		local delayTime = isImmediate and 0 or INF_NORMAL_DELAY
 		task.delay(delayTime, function()
 			if not State.InfCharge then return end
 			if lifecycle ~= InfLifecycleGeneration then return end
-			if not getForgehammer() then return end
-			pushInfZombies()
+			local currentTool = getActiveShoveTool()
+			if not currentTool or currentTool ~= activeTool then return end
+			pushInfZombies(currentTool)
 		end)
 	end)
 end
@@ -1692,7 +1523,7 @@ local function stopInfScanner()
 	table.clear(InfNearbyZombies)
 end
 
-toggle("No charge need (for forge hammer)", function(v)
+toggle("No charge need (axe/pick/hammer)", function(v)
 	State.InfCharge = v
 	if v then
 		InfLifecycleGeneration += 1
@@ -2300,6 +2131,8 @@ gui.Destroying:Connect(function()
 		removeZombieESP(obj)
 	end
 	table.clear(InfNearbyZombies)
+	table.clear(toolShoveImmediateIds)
+	table.clear(toolShoveAnimIds)
 end)
 
 print("MS STOREN V1 + RESPAWN SYNC V12 LOADED")
