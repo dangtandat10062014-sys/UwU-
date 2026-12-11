@@ -16,8 +16,8 @@ local PlayerGui = Player:WaitForChild("PlayerGui")
 -- ASSETS
 local BG_IMAGE = "rbxassetid://105232558442634"
 local HOME_IMAGE = "rbxassetid://6824987866"
-local INTRO_IMAGE = "rbxassetid://121041620577917"
-local INTRO_SOUND = "rbxassetid://138857089980331"
+local INTRO_IMAGE = "rbxassetid://7546997975"
+local INTRO_SOUND = "rbxassetid://86081423726502"
 
 -- CONFIG (KILLAURA + AUTO PUSH)
 local Config = {
