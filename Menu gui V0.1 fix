@@ -1,23 +1,15 @@
 --=================================================
--- MS STOREN V1 - COMPACT ULTIMATE PANEL
--- FULL MERGED VERSION - ONE LOCAL SCRIPT
+-- MS STOREN - HEADLESS / HIDDEN GUI VERSION
+-- FULL MERGED & FIXED VERSION - ONE LOCAL SCRIPT
 --=================================================
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
-local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
 local CollectionService = game:GetService("CollectionService")
-local StarterGui = game:GetService("StarterGui")
+local CoreGui = game:GetService("CoreGui")
 
 local Player = Players.LocalPlayer
 local PlayerGui = Player:WaitForChild("PlayerGui")
-
--- ASSETS
-local BG_IMAGE = "rbxassetid://105232558442634"
-local HOME_IMAGE = "rbxassetid://6824987866"
-local INTRO_IMAGE = "rbxassetid://7546997975"
-local INTRO_SOUND = "rbxassetid://86081423726502"
 
 -- CONFIG (KILLAURA + AUTO PUSH)
 local Config = {
@@ -38,13 +30,8 @@ local INF_NORMAL_DELAY = 0.6
 local DEFAULT_SPEED = 17
 local BONUS_SPEED = 5
 
-local RED = Color3.fromRGB(225, 25, 35)
-local WHITE = Color3.fromRGB(255, 255, 255)
-local BLACK = Color3.fromRGB(12, 12, 15)
-local DARK = Color3.fromRGB(24, 24, 28)
 local SHAMBLER_GREEN = Color3.fromRGB(0, 220, 90)
 local UP_VECTOR = Vector3.new(0, 1, 0)
-
 local KILL_RADIUS_SQ = Config.KillAuraRadius * Config.KillAuraRadius
 
 -- INF CHARGE / PER-TOOL SHOVE ANIMATIONS
@@ -89,7 +76,7 @@ local State = {
 	Cuirassier = false,
 	Zapper = false,
 	Shambler = false,
-	Hitbox = false,
+	Hitbox = true,
 	Repair = false,
 	AutoPush = false,
 	InfCharge = false,
@@ -167,379 +154,66 @@ Player.CharacterAdded:Connect(function(character)
 	task.spawn(updateCharacter, character)
 end)
 
--- CLEAN OLD GUI
-for _, name in ipairs({ "MS_Storen_Menu", "MS_Storen_Intro" }) do
-	local old = PlayerGui:FindFirstChild(name)
-	if old then
-		old:Destroy()
-	end
-end
-
--- INTRO
-local intro = Instance.new("ScreenGui")
-intro.Name = "MS_Storen_Intro"
-intro.IgnoreGuiInset = true
-intro.ResetOnSpawn = false
-intro.DisplayOrder = 999
-intro.Parent = PlayerGui
-
-local introImage = Instance.new("ImageLabel")
-introImage.Size = UDim2.fromScale(1, 1)
-introImage.BackgroundColor3 = BLACK
-introImage.BackgroundTransparency = 1
-introImage.Image = INTRO_IMAGE
-introImage.ScaleType = Enum.ScaleType.Stretch
-introImage.Parent = intro
-
-local introSound = Instance.new("Sound")
-introSound.SoundId = INTRO_SOUND
-introSound.Volume = 3
-introSound.Parent = intro
-introSound:Play()
-
-task.spawn(function()
-	task.wait(1.5)
-	if not intro.Parent then return end
-	introSound:Stop()
-	local fade = TweenService:Create(
-		introImage,
-		TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-		{ ImageTransparency = 1, BackgroundTransparency = 1 }
-	)
-	fade:Play()
-	fade.Completed:Wait()
-	if intro.Parent then
-		intro:Destroy()
-	end
-end)
-
--- MAIN GUI
-local gui = Instance.new("ScreenGui")
-gui.Name = "MS_Storen_Menu"
-gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = true
-gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-gui.Parent = PlayerGui
-
-local function corner(object, radius)
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, radius)
-	c.Parent = object
-end
-
-local main = Instance.new("Frame")
-main.Name = "Main"
-main.Size = UDim2.fromOffset(280, 300)
-main.Position = UDim2.new(0.5, -140, 0.5, -150)
-main.BackgroundColor3 = BLACK
-main.BorderSizePixel = 0
-main.ClipsDescendants = true
-main.Parent = gui
-corner(main, 10)
-
-local background = Instance.new("ImageLabel")
-background.Name = "Background"
-background.Size = UDim2.fromScale(1, 1)
-background.BackgroundTransparency = 1
-background.Image = BG_IMAGE
-background.ImageTransparency = 0.25
-background.ScaleType = Enum.ScaleType.Stretch
-background.Parent = main
-
-local title = Instance.new("Frame")
-title.Name = "Title"
-title.Size = UDim2.new(1, 0, 0, 42)
-title.BackgroundColor3 = BLACK
-title.BackgroundTransparency = 0.15
-title.BorderSizePixel = 0
-title.Parent = main
-
-local home = Instance.new("ImageLabel")
-home.Size = UDim2.fromOffset(25, 25)
-home.Position = UDim2.fromOffset(8, 8)
-home.BackgroundTransparency = 1
-home.Image = HOME_IMAGE
-home.ImageColor3 = WHITE
-home.Parent = title
-
-local titleText = Instance.new("TextLabel")
-titleText.Position = UDim2.fromOffset(39, 0)
-titleText.Size = UDim2.new(1, -42, 1, 0)
-titleText.BackgroundTransparency = 1
-titleText.Text = "MS STOREN V1"
-titleText.TextColor3 = WHITE
-titleText.TextSize = 13
-titleText.Font = Enum.Font.GothamBold
-titleText.TextXAlignment = Enum.TextXAlignment.Left
-titleText.Parent = title
-
-local scroll = Instance.new("ScrollingFrame")
-scroll.Name = "Functions"
-scroll.Position = UDim2.fromOffset(6, 47)
-scroll.Size = UDim2.new(1, -12, 1, -53)
-scroll.BackgroundTransparency = 1
-scroll.BorderSizePixel = 0
-scroll.ScrollBarThickness = 2
-scroll.ScrollBarImageColor3 = RED
-scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-scroll.CanvasSize = UDim2.new()
-scroll.Parent = main
-
-local layout = Instance.new("UIListLayout")
-layout.Padding = UDim.new(0, 3)
-layout.SortOrder = Enum.SortOrder.LayoutOrder
-layout.Parent = scroll
-
-local padding = Instance.new("UIPadding")
-padding.PaddingTop = UDim.new(0, 2)
-padding.PaddingBottom = UDim.new(0, 5)
-padding.Parent = scroll
-
-local order = 0
-
-local function section(name)
-	order += 1
-	local frame = Instance.new("Frame")
-	frame.Name = name .. "_Section"
-	frame.Size = UDim2.new(1, -3, 0, 23)
-	frame.BackgroundColor3 = WHITE
-	frame.BackgroundTransparency = 0.08
-	frame.BorderSizePixel = 0
-	frame.LayoutOrder = order
-	frame.Parent = scroll
-	corner(frame, 5)
-
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.new(1, -10, 1, 0)
-	label.Position = UDim2.fromOffset(5, 0)
-	label.BackgroundTransparency = 1
-	label.Text = "— " .. name .. " —"
-	label.TextColor3 = RED
-	label.Font = Enum.Font.GothamBold
-	label.TextSize = 11
-	label.Parent = frame
-end
-
-local function toggle(name, callback)
-	order += 1
-	local button = Instance.new("TextButton")
-	button.Name = name
-	button.Size = UDim2.new(1, -3, 0, 30)
-	button.BackgroundColor3 = BLACK
-	button.BorderSizePixel = 0
-	button.Text = ""
-	button.AutoButtonColor = false
-	button.LayoutOrder = order
-	button.Parent = scroll
-	corner(button, 5)
-
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.new(1, -60, 1, 0)
-	label.Position = UDim2.fromOffset(8, 0)
-	label.BackgroundTransparency = 1
-	label.Text = name
-	label.TextColor3 = RED
-	label.TextSize = 11
-	label.Font = Enum.Font.GothamBold
-	label.TextXAlignment = Enum.TextXAlignment.Left
-	label.Parent = button
-
-	local switch = Instance.new("Frame")
-	switch.Size = UDim2.fromOffset(38, 19)
-	switch.Position = UDim2.new(1, -45, 0.5, -9)
-	switch.BackgroundColor3 = Color3.fromRGB(38, 38, 42)
-	switch.BorderSizePixel = 0
-	switch.Parent = button
-	corner(switch, 5)
-
-	local switchText = Instance.new("TextLabel")
-	switchText.Size = UDim2.fromScale(1, 1)
-	switchText.BackgroundTransparency = 1
-	switchText.Text = "OFF"
-	switchText.TextColor3 = WHITE
-	switchText.Font = Enum.Font.GothamBold
-	switchText.TextSize = 9
-	switchText.Parent = switch
-
-	local enabled = false
-	local function refresh()
-		label.TextColor3 = enabled and WHITE or RED
-		switch.BackgroundColor3 = enabled and RED or Color3.fromRGB(38, 38, 42)
-		switchText.Text = enabled and "ON" or "OFF"
-	end
-
-	button.Activated:Connect(function()
-		enabled = not enabled
-		refresh()
-		callback(enabled)
-	end)
-
-	return button
-end
-
-local function sliderBar(name, minValue, maxValue, defaultValue, decimals, onChange)
-	order += 1
-	local container = Instance.new("Frame")
-	container.Name = name .. "_Slider"
-	container.Size = UDim2.new(1, -3, 0, 42)
-	container.BackgroundColor3 = DARK
-	container.BackgroundTransparency = 0.1
-	container.BorderSizePixel = 0
-	container.LayoutOrder = order
-	container.Parent = scroll
-	corner(container, 5)
-
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.new(1, -16, 0, 17)
-	label.Position = UDim2.fromOffset(8, 2)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.GothamBold
-	label.TextSize = 10
-	label.TextColor3 = WHITE
-	label.TextXAlignment = Enum.TextXAlignment.Left
-	label.Parent = container
-
-	local bar = Instance.new("TextButton")
-	bar.Name = "Bar"
-	bar.Size = UDim2.new(1, -16, 0, 7)
-	bar.Position = UDim2.fromOffset(8, 25)
-	bar.BackgroundColor3 = Color3.fromRGB(55, 55, 62)
-	bar.BorderSizePixel = 0
-	bar.Text = ""
-	bar.AutoButtonColor = false
-	bar.Parent = container
-	corner(bar, 3)
-
-	local fill = Instance.new("Frame")
-	fill.Size = UDim2.new(0, 0, 1, 0)
-	fill.BackgroundColor3 = RED
-	fill.BorderSizePixel = 0
-	fill.Parent = bar
-	corner(fill, 3)
-
-	local knob = Instance.new("Frame")
-	knob.Size = UDim2.fromOffset(13, 13)
-	knob.AnchorPoint = Vector2.new(0.5, 0.5)
-	knob.Position = UDim2.new(0, 0, 0.5, 0)
-	knob.BackgroundColor3 = WHITE
-	knob.BorderSizePixel = 0
-	knob.Parent = bar
-	corner(knob, 6)
-
-	local value = defaultValue
-	local dragging = false
-	local activeTouch
-
-	local function render()
-		local alpha = math.clamp((value - minValue) / (maxValue - minValue), 0, 1)
-		fill.Size = UDim2.new(alpha, 0, 1, 0)
-		knob.Position = UDim2.new(alpha, 0, 0.5, 0)
-		if decimals == 0 then
-			label.Text = name .. ": " .. tostring(math.floor(value + 0.5))
-		else
-			label.Text = name .. ": " .. string.format("%.2f", value)
-		end
-		if onChange then
-			onChange(value)
-		end
-	end
-
-	local function setFromX(x)
-		local width = bar.AbsoluteSize.X
-		if width <= 0 then return end
-		local alpha = math.clamp((x - bar.AbsolutePosition.X) / width, 0, 1)
-		value = minValue + (maxValue - minValue) * alpha
-		if decimals == 0 then
-			value = math.floor(value + 0.5)
-		else
-			value = math.floor(value * 100 + 0.5) / 100
-		end
-		render()
-	end
-
-	bar.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			dragging = true
-			if input.UserInputType == Enum.UserInputType.Touch then
-				activeTouch = input
-			end
-			setFromX(input.Position.X)
-			input.Changed:Connect(function()
-				if input.UserInputState == Enum.UserInputState.End then
-					dragging = false
-					activeTouch = nil
-				end
+-- CLEAN OLD GUIS & CREATE ONE HIDDEN GUI CONTAINER
+for _, parentContainer in ipairs({ CoreGui, PlayerGui }) do
+	for _, name in ipairs({ "MS_Storen_Menu", "MS_Storen_Intro", "MSStorenV12", "MS_Storen_System" }) do
+		local old = parentContainer:FindFirstChild(name)
+		if old then
+			pcall(function()
+				old:Destroy()
 			end)
 		end
-	end)
-
-	UIS.InputChanged:Connect(function(input)
-		if not dragging then return end
-		if activeTouch and input.UserInputType == Enum.UserInputType.Touch and input ~= activeTouch then return end
-		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-			setFromX(input.Position.X)
-		end
-	end)
-
-	render()
-	return function()
-		return value
 	end
 end
 
---=================================================
--- KILL AURA (UNDER BUTTON: RANGE & TIME BARS)
---=================================================
-section("KILL AURA")
-toggle("Kill Aura", function(v)
-	State.KillAura = v
-end)
-sliderBar("RANGE", 1, 50, Config.KillAuraRadius, 0, function(val)
-	Config.KillAuraRadius = val
-	KILL_RADIUS_SQ = val * val
-end)
-sliderBar("TIME", 0.05, 1.0, Config.AttackCooldown, 2, function(val)
-	Config.AttackCooldown = val
-end)
+local function getHiddenGuiParent()
+	local ok = pcall(function()
+		local testFolder = Instance.new("Folder")
+		testFolder.Name = "_MSStorenTest"
+		testFolder.Parent = CoreGui
+		testFolder:Destroy()
+	end)
+	return ok and CoreGui or PlayerGui
+end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "MS_Storen_System"
+gui.Enabled = false
+gui.ResetOnSpawn = false
+gui.Parent = getHiddenGuiParent()
 
 --=================================================
--- ZOMBIE ESP
+-- HITBOX EXPANDER (RANGE 1 TO 35, LOW-NOISE ON SWING)
 --=================================================
-section("ZOMBIE ESP")
-toggle("Runner ESP", function(v) State.Runner = v end)
-toggle("Bomber ESP", function(v) State.Bomber = v end)
-toggle("Cuirassier ESP", function(v) State.Cuirassier = v end)
-toggle("Zapper ESP", function(v) State.Zapper = v end)
-toggle("Shambler ESP", function(v) State.Shambler = v end)
-
---=================================================
--- HITBOX EXPANDER (EXPANDS HIT RANGE ON SWING)
---=================================================
-local v12ActiveFlag = false
-local v12GetRange = function() return 16 end
 local v12Config = {
-	MaxCleaveTargets = 5,
+	Range            = 16,
+	MaxCleaveTargets = 3,
 	UseWeaponMaxHits = true,
-	TargetHead = true,
-	RepeatHits = 2,
-	SwingCategory = "Over",
-	SwingDirections = { "Up", "Left", "Right" }
+	TargetHead       = true,
+	RepeatHits       = 1
 }
+
+local function v12SetRange(val)
+	local num = tonumber(val)
+	if not num then return v12Config.Range end
+	v12Config.Range = math.clamp(num, 1, 35)
+	return v12Config.Range
+end
+
+local function v12GetRange()
+	return math.clamp(v12Config.Range, 1, 35)
+end
+
 local v12Weapon = nil
 local v12ZombieList = {}
 local v12ZombieCache = {}
 local v12TargetBuffer = {}
 local v12Reentrant = false
-local v12DirIndex = 0
+local v12LastSwingDir = "Right"
 local v12HookInstalled = false
-
-local function v12HasTag(instance, tag)
-	if not instance then return false end
-	local ok, res = pcall(function()
-		return CollectionService:HasTag(instance, tag)
-	end)
-	return ok and res
-end
+local v12CharConns = {}
+local v12ZombieConns = {}
+local v12RespawnGen = 0
 
 local function v12CleanupZombie(model)
 	local data = v12ZombieCache[model]
@@ -583,15 +257,10 @@ local function v12CacheZombie(model)
 	end)
 end
 
-local function v12NextDirection()
-	v12DirIndex = (v12DirIndex % #v12Config.SwingDirections) + 1
-	return v12Config.SwingDirections[v12DirIndex]
-end
-
 local function v12GetMaxTargets(weaponData)
 	local maxTargets = v12Config.UseWeaponMaxHits and weaponData.BaseMaxHits or v12Config.MaxCleaveTargets
 	if v12Config.UseWeaponMaxHits then
-		if v12HasTag(weaponData.Char, "Charging") then maxTargets += 2 end
+		if hasTag(weaponData.Char, "Charging") then maxTargets += 2 end
 		if weaponData.HitBuff then maxTargets += weaponData.HitBuff.Value end
 	end
 	maxTargets = math.max(1, math.floor(maxTargets))
@@ -612,7 +281,7 @@ local function v12GetHeadTarget(data, fallbackModel)
 end
 
 local function v12ExpandHitboxOnSwing(weaponData, swingDirOverride)
-	if not v12ActiveFlag or v12Reentrant then return end
+	if not State.Hitbox or v12Reentrant then return end
 	if not weaponData or not weaponData.Tool.Parent or weaponData.Tool.Parent ~= Player.Character then return end
 
 	local myPos = weaponData.HRP.Position
@@ -633,7 +302,7 @@ local function v12ExpandHitboxOnSwing(weaponData, swingDirOverride)
 		local model = data.Model
 		if model.Parent and data.Humanoid.Health > 0 then
 			local entity = data.TargetEntity or model
-			if not v12HasTag(entity, "Invincible") then
+			if not hasTag(entity, "Invincible") then
 				local p = data.HRP.Position
 				local dx, dy, dz = p.X - mx, p.Y - my, p.Z - mz
 				local distSq = dx * dx + dy * dy + dz * dz
@@ -671,7 +340,7 @@ local function v12ExpandHitboxOnSwing(weaponData, swingDirOverride)
 
 	local remoteEvent = weaponData.Remote
 	local isBayonet = weaponData.IsBayonet
-	local swingType = isBayonet and "Up" or (swingDirOverride or v12NextDirection())
+	local swingType = isBayonet and "Up" or (swingDirOverride or v12LastSwingDir)
 	local useHead = v12Config.TargetHead ~= false
 	local partName = useHead and "Head" or "HumanoidRootPart"
 	local repeatCount = math.max(1, math.floor(v12Config.RepeatHits or 1))
@@ -679,9 +348,6 @@ local function v12ExpandHitboxOnSwing(weaponData, swingDirOverride)
 	v12Reentrant = true
 	pcall(function()
 		for _ = 1, repeatCount do
-			if not isBayonet then
-				remoteEvent:FireServer("Swing", v12Config.SwingCategory, swingType)
-			end
 			for i = 1, count do
 				local slot = v12TargetBuffer[i]
 				local data = slot.Data
@@ -724,12 +390,15 @@ local function installV12RemoteHook()
 	v12HookInstalled = true
 	local oldNamecall
 	oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-		if not v12Reentrant and v12ActiveFlag and getnamecallmethod() == "FireServer" then
+		if not v12Reentrant and State.Hitbox and getnamecallmethod() == "FireServer" then
 			local w = v12Weapon
 			if w and self == w.Remote then
 				local action = select(1, ...)
 				if action == "Swing" then
 					local dirArg = select(3, ...)
+					if typeof(dirArg) == "string" then
+						v12LastSwingDir = dirArg
+					end
 					task.defer(v12ExpandHitboxOnSwing, w, typeof(dirArg) == "string" and dirArg or nil)
 				elseif action == "ThrustBayonet" then
 					task.defer(v12ExpandHitboxOnSwing, w, "Up")
@@ -740,461 +409,142 @@ local function installV12RemoteHook()
 	end)
 end
 
-installV12RemoteHook()
+local function isBayonetReady(tool, config)
+	local hasBayonet = (config and config:GetAttribute("HasBayonet") == true)
+		or tool:GetAttribute("HasBayonet") == true
+		or tool:FindFirstChild("HasBayonet") ~= nil
+		or tool:FindFirstChild("Bayonet") ~= nil
+		or (string.find(tool.Name, "Bayonet") ~= nil and not MeleeNames[tool.Name])
+	if not hasBayonet then return false end
 
-local function hideV12Script()
-	v12ActiveFlag = false
-	if shared.MSStorenV12Cleanup then
-		pcall(shared.MSStorenV12Cleanup)
-		shared.MSStorenV12Cleanup = nil
+	local detachName = config and config:GetAttribute("DetachableBayonet")
+	if detachName then
+		local backpack = Player:FindFirstChild("Backpack")
+		local detachTool = backpack and backpack:FindFirstChild(detachName)
+		if detachTool and not hasTag(detachTool, "GrayoutTool") then
+			return false
+		end
+
+		local modelRef = tool:FindFirstChild("ModelReference")
+		local gunModel = modelRef and modelRef.Value
+		if gunModel then
+			local bayoPart = gunModel:FindFirstChild("Bayonet")
+			if bayoPart and bayoPart:IsA("Model") then
+				bayoPart = bayoPart:FindFirstChild("Bayonet") or bayoPart:FindFirstChildOfClass("BasePart")
+			end
+			if bayoPart and bayoPart:IsA("BasePart") and bayoPart.Transparency >= 1 then
+				return false
+			end
+		end
 	end
-	local oldGui = PlayerGui:FindFirstChild("MSStorenV12")
-	if oldGui then
-		oldGui:Destroy()
+
+	return true
+end
+
+local function updateV12EquippedTool(char)
+	v12Weapon = nil
+	if not char then return end
+
+	local tool = char:FindFirstChildOfClass("Tool")
+	if not tool then return end
+
+	local remote = tool:FindFirstChild("RemoteEvent") or tool:FindFirstChild("Remote")
+	local hrp = char:FindFirstChild("HumanoidRootPart")
+	if not (remote and hrp and char:FindFirstChild("Head")) then return end
+	if tool.Name == "Blessing" or tool.Name == "Divinity" then return end
+
+	local config = tool:FindFirstChild("Configuration")
+	local isMelee = MeleeNames[tool.Name] or tool:GetAttribute("Melee") == true
+	local isBayonet = not isMelee and isBayonetReady(tool, config)
+
+	if isMelee or isBayonet then
+		v12Weapon = {
+			Tool = tool,
+			Remote = remote,
+			HRP = hrp,
+			Char = char,
+			IsBayonet = isBayonet,
+			BaseMaxHits = (config and config:GetAttribute("MaxHits")) or v12Config.MaxCleaveTargets,
+			HitBuff = tool:FindFirstChild("HitIncreaseBuff")
+		}
 	end
 end
 
-local function showV12Script()
-	hideV12Script()
+local function setupV12Character(char)
+	v12RespawnGen += 1
+	local myGen = v12RespawnGen
+	disconnectList(v12CharConns)
+	v12Weapon = nil
+	if not char then return end
 
-	local UserInputService = game:GetService("UserInputService")
-	local StarterGui = game:GetService("StarterGui")
+	task.spawn(function()
+		local hrp = char:WaitForChild("HumanoidRootPart", 10)
+		local head = char:WaitForChild("Head", 10)
+		local humanoid = char:WaitForChild("Humanoid", 10)
+		if v12RespawnGen ~= myGen or not hrp or not head or not humanoid then return end
 
-	local globalConns = {}
-	local charConns = {}
-	local zombieConns = {}
-	local guiConns = {}
-	local destroyed = false
-	local respawnGen = 0
-
-	v12ActiveFlag = true
-
-	local function addConnection(list, connection)
-		if connection then
-			table.insert(list, connection)
-		end
-		return connection
-	end
-
-	local function disconnectList(list)
-		for _, connection in ipairs(list) do
-			pcall(function()
-				connection:Disconnect()
-			end)
-		end
-		table.clear(list)
-	end
-
-	local function notify(title, message, duration)
-		pcall(function()
-			StarterGui:SetCore("SendNotification", {
-				Title = title,
-				Text = message,
-				Duration = duration or 3
-			})
-		end)
-	end
-
-	local GUI = Instance.new("ScreenGui")
-	GUI.Name = "MSStorenV12"
-	GUI.ResetOnSpawn = false
-	GUI.IgnoreGuiInset = true
-	GUI.DisplayOrder = 20
-	GUI.Parent = PlayerGui
-
-	local Main = Instance.new("Frame")
-	Main.Name = "Main"
-	Main.Size = UDim2.new(0, 280, 0, 145)
-	Main.Position = UDim2.new(0.5, -140, 0.5, -72.5)
-	Main.BackgroundColor3 = Color3.fromRGB(17, 17, 22)
-	Main.BorderSizePixel = 0
-	Main.Active = true
-	Main.Parent = GUI
-
-	local mainCorner = Instance.new("UICorner")
-	mainCorner.CornerRadius = UDim.new(0, 9)
-	mainCorner.Parent = Main
-
-	local mainStroke = Instance.new("UIStroke")
-	mainStroke.Color = Color3.fromRGB(190, 25, 35)
-	mainStroke.Thickness = 1.5
-	mainStroke.Parent = Main
-
-	local Header = Instance.new("TextLabel")
-	Header.Size = UDim2.new(1, 0, 0, 34)
-	Header.BackgroundColor3 = Color3.fromRGB(105, 15, 25)
-	Header.BorderSizePixel = 0
-	Header.Text = "MS STOREN V12"
-	Header.TextColor3 = Color3.new(1, 1, 1)
-	Header.TextSize = 14
-	Header.Font = Enum.Font.GothamBold
-	Header.Active = true
-	Header.Parent = Main
-
-	local headerCorner = Instance.new("UICorner")
-	headerCorner.CornerRadius = UDim.new(0, 8)
-	headerCorner.Parent = Header
-
-	do
-		local dragging = false
-		local dragStart
-		local startPosition
-
-		addConnection(guiConns, Header.InputBegan:Connect(function(input)
-			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-				dragging = true
-				dragStart = input.Position
-				startPosition = Main.Position
+		table.insert(v12CharConns, char.ChildAdded:Connect(function(child)
+			if child:IsA("Tool") then
+				task.defer(function()
+					if v12RespawnGen == myGen then
+						updateV12EquippedTool(char)
+					end
+				end)
 			end
 		end))
 
-		addConnection(guiConns, UserInputService.InputChanged:Connect(function(input)
-			if not dragging then return end
-			if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-				local delta = input.Position - dragStart
-				Main.Position = UDim2.new(
-					startPosition.X.Scale,
-					startPosition.X.Offset + delta.X,
-					startPosition.Y.Scale,
-					startPosition.Y.Offset + delta.Y
-				)
+		table.insert(v12CharConns, char.ChildRemoved:Connect(function(child)
+			if child:IsA("Tool") then
+				task.defer(function()
+					if v12RespawnGen == myGen then
+						updateV12EquippedTool(char)
+					end
+				end)
 			end
 		end))
 
-		addConnection(guiConns, UserInputService.InputEnded:Connect(function(input)
-			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-				dragging = false
-			end
-		end))
+		updateV12EquippedTool(char)
+	end)
+end
+
+installV12RemoteHook()
+Player.CharacterAdded:Connect(setupV12Character)
+if Player.Character then
+	setupV12Character(Player.Character)
+end
+
+local function bindV12ZombiesFolder(folder)
+	disconnectList(v12ZombieConns)
+	if not folder then return end
+	table.insert(v12ZombieConns, folder.ChildAdded:Connect(v12CacheZombie))
+	table.insert(v12ZombieConns, folder.ChildRemoved:Connect(v12CleanupZombie))
+	for _, child in ipairs(folder:GetChildren()) do
+		v12CacheZombie(child)
 	end
+end
 
-	local function createButton(name, y)
-		local button = Instance.new("TextButton")
-		button.Name = name
-		button.Size = UDim2.new(1, -20, 0, 30)
-		button.Position = UDim2.new(0, 10, 0, y)
-		button.BackgroundColor3 = Color3.fromRGB(38, 38, 45)
-		button.BorderSizePixel = 0
-		button.Font = Enum.Font.GothamBold
-		button.TextSize = 12
-		button.TextColor3 = Color3.new(1, 1, 1)
-		button.Parent = Main
+if Workspace:FindFirstChild("Zombies") then
+	bindV12ZombiesFolder(Workspace:FindFirstChild("Zombies"))
+end
 
-		local cornerObj = Instance.new("UICorner")
-		cornerObj.CornerRadius = UDim.new(0, 6)
-		cornerObj.Parent = button
-
-		return button
+Workspace.ChildAdded:Connect(function(child)
+	if child.Name == "Zombies" then
+		bindV12ZombiesFolder(child)
 	end
+end)
 
-	local AuraButton = createButton("AuraButton", 43)
-
-	local function updateButtons()
-		AuraButton.Text = "HITBOX EXPANDER: " .. (v12ActiveFlag and "ON" or "OFF")
-		AuraButton.BackgroundColor3 = v12ActiveFlag and Color3.fromRGB(155, 20, 30) or Color3.fromRGB(38, 38, 45)
-	end
-
-	local function isBayonetReady(tool, config)
-		local hasBayonet = (config and config:GetAttribute("HasBayonet") == true)
-			or tool:GetAttribute("HasBayonet") == true
-			or tool:FindFirstChild("HasBayonet") ~= nil
-			or tool:FindFirstChild("Bayonet") ~= nil
-			or (string.find(tool.Name, "Bayonet") ~= nil and not MeleeNames[tool.Name])
-		if not hasBayonet then return false end
-
-		local detachName = config and config:GetAttribute("DetachableBayonet")
-		if detachName then
-			local backpack = Player:FindFirstChild("Backpack")
-			local detachTool = backpack and backpack:FindFirstChild(detachName)
-			if detachTool and not v12HasTag(detachTool, "GrayoutTool") then
-				return false
-			end
-
-			local modelRef = tool:FindFirstChild("ModelReference")
-			local gunModel = modelRef and modelRef.Value
-			if gunModel then
-				local bayoPart = gunModel:FindFirstChild("Bayonet")
-				if bayoPart and bayoPart:IsA("Model") then
-					bayoPart = bayoPart:FindFirstChild("Bayonet") or bayoPart:FindFirstChildOfClass("BasePart")
-				end
-				if bayoPart and bayoPart:IsA("BasePart") and bayoPart.Transparency >= 1 then
-					return false
-				end
-			end
-		end
-
-		return true
-	end
-
-	local function updateEquippedTool(char)
-		v12Weapon = nil
-		if not char then return end
-
-		local tool = char:FindFirstChildOfClass("Tool")
-		if not tool then return end
-
-		local remote = tool:FindFirstChild("RemoteEvent") or tool:FindFirstChild("Remote")
-		local hrp = char:FindFirstChild("HumanoidRootPart")
-		if not (remote and hrp and char:FindFirstChild("Head")) then return end
-		if tool.Name == "Blessing" or tool.Name == "Divinity" then return end
-
-		local config = tool:FindFirstChild("Configuration")
-		local isMelee = MeleeNames[tool.Name] or tool:GetAttribute("Melee") == true
-		local isBayonet = not isMelee and isBayonetReady(tool, config)
-
-		if isMelee or isBayonet then
-			v12Weapon = {
-				Tool = tool,
-				Remote = remote,
-				HRP = hrp,
-				Char = char,
-				IsBayonet = isBayonet,
-				BaseMaxHits = (config and config:GetAttribute("MaxHits")) or v12Config.MaxCleaveTargets,
-				HitBuff = tool:FindFirstChild("HitIncreaseBuff")
-			}
-		end
-	end
-
-	local function resyncHitboxState()
-		if Player.Character then
-			updateEquippedTool(Player.Character)
-		end
-		local zFolder = workspace:FindFirstChild("Zombies")
-		if zFolder then
-			for _, ch in ipairs(zFolder:GetChildren()) do
-				v12CacheZombie(ch)
-			end
-		end
-	end
-
-	addConnection(guiConns, AuraButton.MouseButton1Click:Connect(function()
-		v12ActiveFlag = not v12ActiveFlag
-		updateButtons()
-		if v12ActiveFlag then
-			resyncHitboxState()
-		end
-	end))
-
-	local function createSlider(name, y, minValue, maxValue, defaultValue, decimals)
-		local container = Instance.new("Frame")
-		container.Size = UDim2.new(1, -20, 0, 48)
-		container.Position = UDim2.new(0, 10, 0, y)
-		container.BackgroundTransparency = 1
-		container.Parent = Main
-
-		local label = Instance.new("TextLabel")
-		label.Size = UDim2.new(1, 0, 0, 19)
-		label.BackgroundTransparency = 1
-		label.Font = Enum.Font.GothamSemibold
-		label.TextSize = 11
-		label.TextColor3 = Color3.fromRGB(240, 240, 240)
-		label.TextXAlignment = Enum.TextXAlignment.Left
-		label.Parent = container
-
-		local bar = Instance.new("Frame")
-		bar.Size = UDim2.new(1, 0, 0, 7)
-		bar.Position = UDim2.new(0, 0, 0, 29)
-		bar.BackgroundColor3 = Color3.fromRGB(55, 55, 62)
-		bar.BorderSizePixel = 0
-		bar.Active = true
-		bar.Parent = container
-
-		local barCorner = Instance.new("UICorner")
-		barCorner.CornerRadius = UDim.new(1, 0)
-		barCorner.Parent = bar
-
-		local fill = Instance.new("Frame")
-		fill.Size = UDim2.new(0, 0, 1, 0)
-		fill.BackgroundColor3 = Color3.fromRGB(190, 25, 35)
-		fill.BorderSizePixel = 0
-		fill.Parent = bar
-
-		local fillCorner = Instance.new("UICorner")
-		fillCorner.CornerRadius = UDim.new(1, 0)
-		fillCorner.Parent = fill
-
-		local knob = Instance.new("Frame")
-		knob.Size = UDim2.new(0, 13, 0, 13)
-		knob.AnchorPoint = Vector2.new(0.5, 0.5)
-		knob.Position = UDim2.new(0, 0, 0.5, 0)
-		knob.BackgroundColor3 = Color3.new(1, 1, 1)
-		knob.BorderSizePixel = 0
-		knob.Parent = bar
-
-		local knobCorner = Instance.new("UICorner")
-		knobCorner.CornerRadius = UDim.new(1, 0)
-		knobCorner.Parent = knob
-
-		local value = defaultValue
-		local dragging = false
-
-		local function render()
-			local alpha = math.clamp((value - minValue) / (maxValue - minValue), 0, 1)
-			fill.Size = UDim2.new(alpha, 0, 1, 0)
-			knob.Position = UDim2.new(alpha, 0, 0.5, 0)
-			if decimals == 0 then
-				label.Text = name .. ": " .. tostring(math.floor(value + 0.5))
-			else
-				label.Text = name .. ": " .. string.format("%.2f", value)
-			end
-		end
-
-		local function setFromX(x)
-			local width = bar.AbsoluteSize.X
-			if width <= 0 then return end
-			local alpha = math.clamp((x - bar.AbsolutePosition.X) / width, 0, 1)
-			value = minValue + (maxValue - minValue) * alpha
-			if decimals == 0 then
-				value = math.floor(value + 0.5)
-			else
-				value = math.floor(value * 100 + 0.5) / 100
-			end
-			render()
-		end
-
-		addConnection(guiConns, bar.InputBegan:Connect(function(input)
-			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-				dragging = true
-				setFromX(input.Position.X)
-			end
-		end))
-
-		addConnection(guiConns, UserInputService.InputChanged:Connect(function(input)
-			if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-				setFromX(input.Position.X)
-			end
-		end))
-
-		addConnection(guiConns, UserInputService.InputEnded:Connect(function(input)
-			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-				dragging = false
-			end
-		end))
-
-		render()
-		return function()
-			return value
-		end
-	end
-
-	v12GetRange = createSlider("RANGE", 84, 1, 35, 16, 0)
-
-	local function setupCharacter(char)
-		respawnGen += 1
-		local myGen = respawnGen
-		disconnectList(charConns)
-		v12Weapon = nil
-		if destroyed or not char then return end
-
-		task.spawn(function()
-			local hrp = char:WaitForChild("HumanoidRootPart", 10)
-			local head = char:WaitForChild("Head", 10)
-			local humanoid = char:WaitForChild("Humanoid", 10)
-			if destroyed or respawnGen ~= myGen or not hrp or not head or not humanoid then return end
-
-			addConnection(charConns, char.ChildAdded:Connect(function(child)
-				if child:IsA("Tool") then
-					task.defer(function()
-						if not destroyed and respawnGen == myGen then
-							updateEquippedTool(char)
-						end
-					end)
-				end
-			end))
-
-			addConnection(charConns, char.ChildRemoved:Connect(function(child)
-				if child:IsA("Tool") then
-					task.defer(function()
-						if not destroyed and respawnGen == myGen then
-							updateEquippedTool(char)
-						end
-					end)
-				end
-			end))
-
-			updateEquippedTool(char)
-		end)
-	end
-
-	addConnection(globalConns, Player.CharacterAdded:Connect(setupCharacter))
-	if Player.Character then
-		setupCharacter(Player.Character)
-	end
-
-	local function bindZombiesFolder(folder)
-		disconnectList(zombieConns)
-		if not folder then return end
-		addConnection(zombieConns, folder.ChildAdded:Connect(v12CacheZombie))
-		addConnection(zombieConns, folder.ChildRemoved:Connect(v12CleanupZombie))
-		for _, child in ipairs(folder:GetChildren()) do
-			v12CacheZombie(child)
-		end
-	end
-
-	local existingZombies = workspace:FindFirstChild("Zombies")
-	if existingZombies then
-		bindZombiesFolder(existingZombies)
-	end
-
-	addConnection(globalConns, workspace.ChildAdded:Connect(function(child)
-		if child.Name == "Zombies" then
-			bindZombiesFolder(child)
-		end
-	end))
-
-	addConnection(globalConns, workspace.ChildRemoved:Connect(function(child)
-		if child.Name == "Zombies" then
-			disconnectList(zombieConns)
-			for i = #v12ZombieList, 1, -1 do
-				v12CleanupZombie(v12ZombieList[i].Model)
-			end
-		end
-	end))
-
-	local function cleanup()
-		if destroyed then return end
-		destroyed = true
-		v12ActiveFlag = false
-		respawnGen += 1
-
-		disconnectList(globalConns)
-		disconnectList(charConns)
-		disconnectList(zombieConns)
-		disconnectList(guiConns)
-
+Workspace.ChildRemoved:Connect(function(child)
+	if child.Name == "Zombies" then
+		disconnectList(v12ZombieConns)
 		for i = #v12ZombieList, 1, -1 do
 			v12CleanupZombie(v12ZombieList[i].Model)
 		end
-
-		table.clear(v12TargetBuffer)
-		v12Weapon = nil
-
-		if GUI then
-			GUI:Destroy()
-		end
-	end
-
-	shared.MSStorenV12Cleanup = cleanup
-	updateButtons()
-	notify("MS STOREN V12", "GUI loaded successfully.", 3)
-end
-
-section("HITBOX")
-toggle("Hitbox Expander", function(v)
-	State.Hitbox = v
-	if v then
-		showV12Script()
-	else
-		hideV12Script()
 	end
 end)
 
 --=================================================
--- CLASS
---=================================================
-section("CLASS")
-
 -- AUTO REPAIR
+--=================================================
 local function getHammer()
 	local character = Player.Character
 	local hammer = character and character:FindFirstChild("Hammer")
@@ -1235,8 +585,6 @@ local function repairNearby()
 	end
 end
 
-toggle("Auto Repair", function(v) State.Repair = v end)
-
 task.spawn(function()
 	while gui.Parent do
 		if State.Repair then
@@ -1247,7 +595,7 @@ task.spawn(function()
 end)
 
 --=================================================
--- AUTO PUSH (PUSH AURA) + RANGE & SPEED BARS
+-- AUTO PUSH (PUSH AURA)
 --=================================================
 local function getEquippedToolRemote()
 	local character = Player.Character
@@ -1302,19 +650,6 @@ local function pushZombies()
 		end
 	end
 end
-
-toggle("Auto Push", function(v)
-	State.AutoPush = v
-	if not v then
-		table.clear(lastPush)
-	end
-end)
-sliderBar("PUSH RANGE", 1, 60, Config.PushRange, 0, function(val)
-	Config.PushRange = val
-end)
-sliderBar("PUSH SPEED", 0.05, 1.0, Config.PushSpeed, 2, function(val)
-	Config.PushSpeed = val
-end)
 
 task.spawn(function()
 	while gui.Parent do
@@ -1493,7 +828,7 @@ local function connectInfAnimation()
 
 		local animation = track.Animation
 		if not animation then return end
-		local valid, animationId, isImmediate = isToolShoveAnimation(activeTool, animation)
+		local valid, _, isImmediate = isToolShoveAnimation(activeTool, animation)
 		if not valid then return end
 		local lifecycle = InfLifecycleGeneration
 		local delayTime = isImmediate and 0 or INF_NORMAL_DELAY
@@ -1522,19 +857,6 @@ local function stopInfScanner()
 	InfScanGeneration += 1
 	table.clear(InfNearbyZombies)
 end
-
-toggle("No charge need (axe/pick/hammer)", function(v)
-	State.InfCharge = v
-	if v then
-		InfLifecycleGeneration += 1
-		connectInfAnimation()
-		startInfScanner()
-	else
-		InfLifecycleGeneration += 1
-		disconnectInfAnimation()
-		stopInfScanner()
-	end
-end)
 
 Player.CharacterAdded:Connect(function(character)
 	disconnectInfAnimation()
@@ -1575,21 +897,11 @@ local function HookBeatTracker()
 	end
 end
 
-local musicHookOK, musicHookError = pcall(HookBeatTracker)
-
-toggle("Auto Play Music", function(v)
-	State.Music = v
-	_G.MusicianAutoPlay = v
-	if v and not musicHookOK then
-		warn("BeatTracker hook failed:", musicHookError)
-	end
-end)
+pcall(HookBeatTracker)
 
 --=================================================
--- PLAYER
+-- AUTO SPEED
 --=================================================
-section("PLAYER")
-
 local function setupSpeed(character)
 	if speedConnection then
 		speedConnection:Disconnect()
@@ -1624,16 +936,6 @@ local function setupSpeed(character)
 	end)
 end
 
-toggle("Auto Speed", function(v)
-	State.Speed = v
-	if v and Player.Character then
-		task.spawn(setupSpeed, Player.Character)
-	elseif speedConnection then
-		speedConnection:Disconnect()
-		speedConnection = nil
-	end
-end)
-
 Player.CharacterAdded:Connect(function(character)
 	if State.Speed then
 		task.spawn(setupSpeed, character)
@@ -1641,134 +943,7 @@ Player.CharacterAdded:Connect(function(character)
 end)
 
 --=================================================
--- CALLOUT
---=================================================
-section("CALLOUT")
-
-local calloutFrame = Instance.new("Frame")
-calloutFrame.Name = "CalloutFrame"
-calloutFrame.Size = UDim2.fromOffset(170, 245)
-calloutFrame.Position = UDim2.new(0.5, 150, 0.35, 0)
-calloutFrame.BackgroundColor3 = BLACK
-calloutFrame.BorderSizePixel = 0
-calloutFrame.Visible = false
-calloutFrame.Parent = gui
-corner(calloutFrame, 8)
-
-local calloutTitle = Instance.new("TextLabel")
-calloutTitle.Size = UDim2.new(1, 0, 0, 32)
-calloutTitle.BackgroundColor3 = RED
-calloutTitle.Text = "CALLOUT"
-calloutTitle.TextColor3 = WHITE
-calloutTitle.Font = Enum.Font.GothamBold
-calloutTitle.TextSize = 13
-calloutTitle.Parent = calloutFrame
-corner(calloutTitle, 7)
-
-local calloutList = Instance.new("Frame")
-calloutList.Position = UDim2.fromOffset(5, 37)
-calloutList.Size = UDim2.new(1, -10, 1, -42)
-calloutList.BackgroundTransparency = 1
-calloutList.Parent = calloutFrame
-
-local calloutLayout = Instance.new("UIListLayout")
-calloutLayout.Padding = UDim.new(0, 4)
-calloutLayout.Parent = calloutList
-
-for _, name in ipairs({ "Cuirassier", "Runner", "Shambler", "Zapper", "Bomber", "Igniter" }) do
-	local button = Instance.new("TextButton")
-	button.Size = UDim2.new(1, 0, 0, 30)
-	button.BackgroundColor3 = DARK
-	button.BorderSizePixel = 0
-	button.Text = name
-	button.TextColor3 = RED
-	button.Font = Enum.Font.GothamBold
-	button.TextSize = 11
-	button.Parent = calloutList
-	corner(button, 5)
-
-	button.Activated:Connect(function()
-		local character = Player.Character
-		local remote = character and character:FindFirstChild("TriggerVoice")
-		if remote and remote:IsA("RemoteEvent") then
-			remote:FireServer("CalloutZombie", name)
-		end
-	end)
-end
-
-toggle("Callout GUI", function(v)
-	State.Callout = v
-	calloutFrame.Visible = v
-end)
-
---=================================================
--- HIDE / SHOW
---=================================================
-local hide = Instance.new("TextButton")
-hide.Name = "HideButton"
-hide.Size = UDim2.fromOffset(90, 31)
-hide.Position = UDim2.new(0, 10, 0.5, 0)
-hide.BackgroundColor3 = RED
-hide.BorderSizePixel = 0
-hide.Text = "HIDE GUI"
-hide.TextColor3 = WHITE
-hide.TextSize = 11
-hide.Font = Enum.Font.GothamBold
-hide.Parent = gui
-corner(hide, 6)
-
-hide.Activated:Connect(function()
-	main.Visible = not main.Visible
-	hide.Text = main.Visible and "HIDE GUI" or "SHOW GUI"
-end)
-
---=================================================
--- DRAG SUPPORT
---=================================================
-local function makeDraggable(handle, target)
-	local dragging = false
-	local startInput
-	local startPosition
-	local activeTouch
-
-	handle.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			dragging = true
-			startInput = input.Position
-			startPosition = target.Position
-			if input.UserInputType == Enum.UserInputType.Touch then
-				activeTouch = input
-			end
-			input.Changed:Connect(function()
-				if input.UserInputState == Enum.UserInputState.End then
-					dragging = false
-					activeTouch = nil
-				end
-			end)
-		end
-	end)
-
-	UIS.InputChanged:Connect(function(input)
-		if not dragging then return end
-		if activeTouch and input.UserInputType == Enum.UserInputType.Touch and input ~= activeTouch then return end
-		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-			local delta = input.Position - startInput
-			target.Position = UDim2.new(
-				startPosition.X.Scale,
-				startPosition.X.Offset + delta.X,
-				startPosition.Y.Scale,
-				startPosition.Y.Offset + delta.Y
-			)
-		end
-	end)
-end
-
-makeDraggable(title, main)
-makeDraggable(hide, hide)
-makeDraggable(calloutTitle, calloutFrame)
-
---=================================================
--- KILLAURA ENGINE (FROM PROVIDED SCRIPT + BARS)
+-- KILLAURA ENGINE
 --=================================================
 local function getSwingArgs(tool)
 	local anims = tool:FindFirstChild("Animations")
@@ -1780,32 +955,6 @@ local function getSwingArgs(tool)
 		end
 	end
 	return "Side", "Right"
-end
-
-local function isBayonetReady(tool, config)
-	local hasBayonet = (config and config:GetAttribute("HasBayonet") == true)
-		or tool:GetAttribute("HasBayonet") == true
-		or tool:FindFirstChild("HasBayonet") ~= nil
-		or tool:FindFirstChild("Bayonet") ~= nil
-		or (string.find(tool.Name, "Bayonet") ~= nil and not MeleeNames[tool.Name])
-	if not hasBayonet then return false end
-
-	local detachName = config and config:GetAttribute("DetachableBayonet")
-	if detachName then
-		local backpack = Player:FindFirstChild("Backpack")
-		local detachTool = backpack and backpack:FindFirstChild(detachName)
-		if detachTool and not hasTag(detachTool, "GrayoutTool") then return false end
-		local modelRef = tool:FindFirstChild("ModelReference")
-		local gunModel = modelRef and modelRef.Value
-		if gunModel then
-			local bayoPart = gunModel:FindFirstChild("Bayonet")
-			if bayoPart and bayoPart:IsA("Model") then
-				bayoPart = bayoPart:FindFirstChild("Bayonet") or bayoPart:FindFirstChildOfClass("BasePart")
-			end
-			if bayoPart and bayoPart:IsA("BasePart") and bayoPart.Transparency >= 1 then return false end
-		end
-	end
-	return true
 end
 
 local function updateAuraWeapon(char)
@@ -2110,14 +1259,21 @@ gui.Destroying:Connect(function()
 	State.Repair = false
 	State.AutoPush = false
 	State.Speed = false
-	hideV12Script()
+	v12RespawnGen += 1
 	InfLifecycleGeneration += 1
 	InfScanGeneration += 1
+	disconnectList(v12CharConns)
+	disconnectList(v12ZombieConns)
 	disconnectList(charConns)
 	disconnectList(zombieFolderConns)
+	for i = #v12ZombieList, 1, -1 do
+		v12CleanupZombie(v12ZombieList[i].Model)
+	end
 	for i = #zombieList, 1, -1 do
 		cleanupZombie(zombieList[i].Model)
 	end
+	table.clear(v12TargetBuffer)
+	v12Weapon = nil
 	currentWeapon = nil
 	if InfAnimationConnection then
 		InfAnimationConnection:Disconnect()
@@ -2135,4 +1291,4 @@ gui.Destroying:Connect(function()
 	table.clear(toolShoveAnimIds)
 end)
 
-print("MS STOREN V1 + RESPAWN SYNC V12 LOADED")
+print("MS STOREN HIDDEN GUI LOADED")
