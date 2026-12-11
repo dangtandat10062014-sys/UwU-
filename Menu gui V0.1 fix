@@ -67,7 +67,7 @@ local MeleeNames = {
 	["Stake"] = true, ["Spontoon"] = true, ["Baton"] = true, ["DoctorCane"] = true,
 	["DeliciousLeg"] = true, ["Machete"] = true, ["LeRevenant"] = true,
 	["Sledgehammer"] = true, ["Sword Bayonet"] = true, ["Lance"] = true,
-	["PocketKnife"] = true, ["Forgehammer"] = true, ["ModernHammer"] = true
+	["PocketKnife"] = true, ["Pocket Knife"] = true, ["Forgehammer"] = true, ["ModernHammer"] = true
 }
 
 -- STATE
@@ -495,7 +495,7 @@ toggle("Zapper ESP", function(v) State.Zapper = v end)
 toggle("Shambler ESP", function(v) State.Shambler = v end)
 
 --=================================================
--- HITBOX EXPANDER (EXACT V12 SCRIPT OPEN / HIDE)
+-- HITBOX EXPANDER (ANIMATION CHECK ONLY - NO HITZOMBIE GATE)
 --=================================================
 local function hideV12Script()
 	if shared.MSStorenV12Cleanup then
@@ -511,10 +511,6 @@ end
 local function showV12Script()
 	hideV12Script()
 
-	--========================================================
-	-- MS STOREN V12 - G&B AURA (ANIMATION TRIGGERED + HEAD AIM)
-	-- ONE LOCALSCRIPT / ONE GUI / MOBILE FRIENDLY
-	--========================================================
 	local RunService = game:GetService("RunService")
 	local UserInputService = game:GetService("UserInputService")
 	local CollectionService = game:GetService("CollectionService")
@@ -539,6 +535,7 @@ local function showV12Script()
 		RepeatHits = 2
 	}
 
+	-- Non-swing / idle / equip / hold / prepare animation IDs
 	local IgnoredAnimations = {
 		["14284628642"] = true, -- ChargeHoldLeft
 		["14284637480"] = true, -- ChargeHoldRight
@@ -554,6 +551,10 @@ local function showV12Script()
 		["12591932646"] = true, -- PrepareLeft
 		["12591941810"] = true, -- PrepareRight
 		["12591945044"] = true  -- PrepareThrust
+	}
+
+	local BlockedAnimNameKeywords = {
+		"idle", "hold", "equip", "unequip", "walk", "run", "reload", "inspect", "block", "brace"
 	}
 
 	local MeleeNames = {
@@ -583,6 +584,7 @@ local function showV12Script()
 		["Sword Bayonet"] = true,
 		["Lance"] = true,
 		["PocketKnife"] = true,
+		["Pocket Knife"] = true,
 		["Forgehammer"] = true,
 		["ModernHammer"] = true
 	}
@@ -597,6 +599,7 @@ local function showV12Script()
 	local zombieConns = {}
 	local guiConns = {}
 	local activeTracks = {}
+	local toolAttackAnimIds = {}
 	local targetBuffer = {}
 	local destroyed = false
 	local currentAnimator = nil
@@ -751,15 +754,50 @@ local function showV12Script()
 		return tostring(animation.AnimationId):match("%d+")
 	end
 
+	local function isBlockedAnimationName(name)
+		if not name then return false end
+		local lower = string.lower(name)
+		for _, kw in ipairs(BlockedAnimNameKeywords) do
+			if string.find(lower, kw, 1, true) then
+				return true
+			end
+		end
+		return false
+	end
+
+	-- Collect attack animation IDs from the equipped tool's Animations folder/descendants
+	local function rebuildToolAttackAnimations(tool)
+		table.clear(toolAttackAnimIds)
+		if not tool then return end
+
+		local animFolder = tool:FindFirstChild("Animations")
+		local searchRoot = animFolder or tool
+
+		for _, obj in ipairs(searchRoot:GetDescendants()) do
+			if obj:IsA("Animation") then
+				local id = getAnimationId(obj)
+				if id and not IgnoredAnimations[id] and not isBlockedAnimationName(obj.Name) then
+					toolAttackAnimIds[id] = true
+				end
+			end
+		end
+	end
+
 	local function isAllowedAnimationInTool(tool, animation)
 		if not tool or not animation then return false end
-		local folder = tool:FindFirstChild("Animations")
-		if not folder or not animation:IsDescendantOf(folder) then
-			return false
-		end
 		local id = getAnimationId(animation)
-		if not id then return false end
-		return IgnoredAnimations[id] ~= true
+		if not id or IgnoredAnimations[id] then return false end
+		if isBlockedAnimationName(animation.Name) then return false end
+
+		if next(toolAttackAnimIds) ~= nil then
+			return toolAttackAnimIds[id] == true
+		end
+
+		local folder = tool:FindFirstChild("Animations")
+		if folder and animation:IsDescendantOf(folder) then
+			return true
+		end
+		return animation:IsDescendantOf(tool)
 	end
 
 	local function registerTrack(track, tool)
@@ -771,11 +809,17 @@ local function showV12Script()
 	local function hasValidAnimationForCurrentTool()
 		if not currentWeapon then return false end
 		local tool = currentWeapon.Tool
+		if not tool or tool.Parent ~= Player.Character then return false end
+
 		for track, ownerTool in pairs(activeTracks) do
-			if ownerTool == tool and track.IsPlaying then
-				if isAllowedAnimationInTool(tool, track.Animation) then
+			if ownerTool == tool then
+				local playing = false
+				local ok = pcall(function()
+					playing = track.IsPlaying
+				end)
+				if ok and playing and isAllowedAnimationInTool(tool, track.Animation) then
 					return true
-				else
+				elseif not playing then
 					activeTracks[track] = nil
 				end
 			end
@@ -882,6 +926,7 @@ local function showV12Script()
 		local isBayonet = not isMelee and isBayonetReady(tool, config)
 
 		if isMelee or isBayonet then
+			rebuildToolAttackAnimations(tool)
 			local swingCat, swingType = getSwingArgs(tool)
 			currentWeapon = {
 				Tool = tool,
@@ -1336,6 +1381,7 @@ local function showV12Script()
 		end
 
 		table.clear(activeTracks)
+		table.clear(toolAttackAnimIds)
 		table.clear(targetBuffer)
 		currentWeapon = nil
 		currentAnimator = nil
