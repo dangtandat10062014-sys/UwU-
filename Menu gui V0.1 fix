@@ -1,5 +1,5 @@
 --=================================================
--- MS STOREN - MINIMAL GUI VERSION
+-- MS STOREN - COREGUI VERSION
 -- FULL MERGED VERSION - ONE LOCAL SCRIPT
 --=================================================
 local Players = game:GetService("Players")
@@ -7,6 +7,7 @@ local Workspace = game:GetService("Workspace")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
+local CoreGui = game:GetService("CoreGui")
 
 local Player = Players.LocalPlayer
 local PlayerGui = Player:WaitForChild("PlayerGui")
@@ -158,11 +159,27 @@ Player.CharacterAdded:Connect(function(character)
 	task.spawn(updateCharacter, character)
 end)
 
--- CLEAN OLD GUIS & CREATE ONE MINIMAL GUI
-for _, name in ipairs({ "MS_Storen_Menu", "MS_Storen_Intro", "MSStorenV12", "MS_Storen_System", "MS_Storen_Mini" }) do
-	local old = PlayerGui:FindFirstChild(name)
-	if old then
-		old:Destroy()
+local function getGuiParent()
+	local ok = pcall(function()
+		local probe = Instance.new("Folder")
+		probe.Name = "_MSCoreGuiProbe"
+		probe.Parent = CoreGui
+		probe:Destroy()
+	end)
+	return ok and CoreGui or PlayerGui
+end
+
+local guiParent = getGuiParent()
+
+-- CLEAN OLD GUIS IN COREGUI & PLAYERGUI
+for _, container in ipairs({ CoreGui, PlayerGui }) do
+	for _, name in ipairs({ "MS_Storen_Menu", "MS_Storen_Intro", "MSStorenV12", "MS_Storen_System", "MS_Storen_Mini" }) do
+		local old = container:FindFirstChild(name)
+		if old then
+			pcall(function()
+				old:Destroy()
+			end)
+		end
 	end
 end
 
@@ -178,7 +195,12 @@ gui.Enabled = true
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 50
-gui.Parent = PlayerGui
+pcall(function()
+	gui.Parent = guiParent
+end)
+if not gui.Parent then
+	gui.Parent = PlayerGui
+end
 
 local main = Instance.new("Frame")
 main.Name = "Main"
@@ -1496,4 +1518,4 @@ gui.Destroying:Connect(function()
 	table.clear(toolShoveAnimIds)
 end)
 
-print("MS STOREN MINI GUI LOADED")
+print("MS STOREN COREGUI LOADED")
