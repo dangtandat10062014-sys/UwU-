@@ -1,6 +1,7 @@
 --=================================================
--- FULL FEATURE GUI - RANDOM NAME CONTAINER
--- ANTI-CHEAT CAUTIOUS TUNING - ONE LOCAL SCRIPT
+-- MENU GUIA
+-- FOV CHANGE
+-- ANTI-CHEAT (im so lazy)
 --=================================================
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -30,6 +31,9 @@ local INF_SCAN_INTERVAL = 0.12
 local INF_NORMAL_DELAY = 0.65
 local DEFAULT_SPEED = 17
 local BONUS_SPEED = 4
+local MIN_FOV = 30
+local MAX_FOV = 120
+local DEFAULT_FOV = 70
 
 local ACCENT = Color3.fromRGB(210, 35, 45)
 local OFF_BG = Color3.fromRGB(42, 42, 50)
@@ -83,6 +87,7 @@ local State = {
 	Zapper = false,
 	Shambler = false,
 	Hitbox = true,
+	FovEnabled = true,
 	Repair = false,
 	AutoPush = false,
 	InfCharge = false,
@@ -535,6 +540,151 @@ end
 
 syncRangeSlider()
 
+--=================================================
+-- FOV BAR + CLICKABLE NUMBER (HANDMADE INPUT)
+--=================================================
+local currentFov = DEFAULT_FOV
+
+local function applyCameraFov(value)
+	local cam = Workspace.CurrentCamera
+	if cam then
+		cam.FieldOfView = value
+	end
+end
+
+local function setFov(val)
+	local num = tonumber(val)
+	if not num then return currentFov end
+	currentFov = math.clamp(math.floor(num + 0.5), MIN_FOV, MAX_FOV)
+	if State.FovEnabled then
+		applyCameraFov(currentFov)
+	end
+	return currentFov
+end
+
+local fovCard = Instance.new("Frame")
+fovCard.Name = randomName(12, 16)
+fovCard.LayoutOrder = 2
+fovCard.Size = UDim2.new(1, 0, 0, 56)
+fovCard.BackgroundColor3 = CARD
+fovCard.BorderSizePixel = 0
+fovCard.Parent = pageRange
+corner(fovCard, 6)
+
+local fovLabel = Instance.new("TextLabel")
+fovLabel.Name = randomName(10, 14)
+fovLabel.Size = UDim2.new(1, -66, 0, 18)
+fovLabel.Position = UDim2.fromOffset(7, 4)
+fovLabel.BackgroundTransparency = 1
+fovLabel.Text = "FOV"
+fovLabel.TextColor3 = WHITE
+fovLabel.Font = Enum.Font.GothamBold
+fovLabel.TextSize = 10
+fovLabel.TextXAlignment = Enum.TextXAlignment.Left
+fovLabel.Parent = fovCard
+
+local fovInput = Instance.new("TextBox")
+fovInput.Name = randomName(10, 14)
+fovInput.Size = UDim2.fromOffset(48, 18)
+fovInput.Position = UDim2.new(1, -55, 0, 4)
+fovInput.BackgroundColor3 = OFF_BG
+fovInput.BorderSizePixel = 0
+fovInput.Text = tostring(currentFov)
+fovInput.TextColor3 = WHITE
+fovInput.PlaceholderText = tostring(DEFAULT_FOV)
+fovInput.PlaceholderColor3 = MUTED
+fovInput.Font = Enum.Font.GothamBold
+fovInput.TextSize = 10
+fovInput.ClearTextOnFocus = true
+fovInput.Parent = fovCard
+corner(fovInput, 4)
+
+local fovBar = Instance.new("TextButton")
+fovBar.Name = randomName(10, 14)
+fovBar.Size = UDim2.new(1, -16, 0, 10)
+fovBar.Position = UDim2.fromOffset(8, 30)
+fovBar.BackgroundColor3 = Color3.fromRGB(55, 55, 66)
+fovBar.BorderSizePixel = 0
+fovBar.Text = ""
+fovBar.AutoButtonColor = false
+fovBar.Parent = fovCard
+corner(fovBar, 5)
+
+local fovFill = Instance.new("Frame")
+fovFill.Name = randomName(10, 14)
+fovFill.Size = UDim2.fromScale(0, 1)
+fovFill.BackgroundColor3 = ACCENT
+fovFill.BorderSizePixel = 0
+fovFill.Parent = fovBar
+corner(fovFill, 5)
+
+local fovKnob = Instance.new("Frame")
+fovKnob.Name = randomName(10, 14)
+fovKnob.Size = UDim2.fromOffset(16, 16)
+fovKnob.AnchorPoint = Vector2.new(0.5, 0.5)
+fovKnob.Position = UDim2.new(0, 0, 0.5, 0)
+fovKnob.BackgroundColor3 = WHITE
+fovKnob.BorderSizePixel = 0
+fovKnob.Parent = fovBar
+corner(fovKnob, 8)
+
+local function syncFovUi(updateText)
+	local alpha = math.clamp((currentFov - MIN_FOV) / (MAX_FOV - MIN_FOV), 0, 1)
+	fovFill.Size = UDim2.new(alpha, 0, 1, 0)
+	fovKnob.Position = UDim2.new(alpha, 0, 0.5, 0)
+	if updateText ~= false and not fovInput:IsFocused() then
+		fovInput.Text = tostring(currentFov)
+	end
+end
+
+local function setFovFromX(x)
+	local width = fovBar.AbsoluteSize.X
+	if width <= 0 then return end
+	local alpha = math.clamp((x - fovBar.AbsolutePosition.X) / width, 0, 1)
+	local val = math.floor(MIN_FOV + (MAX_FOV - MIN_FOV) * alpha + 0.5)
+	setFov(val)
+	syncFovUi(true)
+end
+
+do
+	local dragging = false
+	local activeTouch
+
+	fovBar.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			if input.UserInputType == Enum.UserInputType.Touch then
+				activeTouch = input
+			end
+			setFovFromX(input.Position.X)
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+					activeTouch = nil
+				end
+			end)
+		end
+	end)
+
+	UIS.InputChanged:Connect(function(input)
+		if not dragging then return end
+		if activeTouch and input.UserInputType == Enum.UserInputType.Touch and input ~= activeTouch then return end
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			setFovFromX(input.Position.X)
+		end
+	end)
+end
+
+fovInput.FocusLost:Connect(function()
+	local parsed = tonumber(fovInput.Text)
+	if parsed then
+		setFov(parsed)
+	end
+	syncFovUi(true)
+end)
+
+syncFovUi(true)
+
 -- FORWARD DECLARATIONS FOR TOGGLE CALLBACKS
 local connectInfAnimation
 local startInfScanner
@@ -544,10 +694,17 @@ local setupSpeed
 
 -- POPULATE MAIN TAB
 addStateToggle(pageMain, "Hitbox Expander", "Hitbox", 1)
-addStateToggle(pageMain, "Kill Aura", "KillAura", 2)
-addStateToggle(pageMain, "Auto Push", "AutoPush", 3)
-addStateToggle(pageMain, "Auto Repair", "Repair", 4)
-addStateToggle(pageMain, "Inf Charge", "InfCharge", 5, function(enabled)
+addStateToggle(pageMain, "FOV Changer", "FovEnabled", 2, function(enabled)
+	if enabled then
+		applyCameraFov(currentFov)
+	else
+		applyCameraFov(DEFAULT_FOV)
+	end
+end)
+addStateToggle(pageMain, "Kill Aura", "KillAura", 3)
+addStateToggle(pageMain, "Auto Push", "AutoPush", 4)
+addStateToggle(pageMain, "Auto Repair", "Repair", 5)
+addStateToggle(pageMain, "Inf Charge", "InfCharge", 6, function(enabled)
 	if enabled then
 		if Player.Character then
 			connectInfAnimation()
@@ -558,10 +715,10 @@ addStateToggle(pageMain, "Inf Charge", "InfCharge", 5, function(enabled)
 		stopInfScanner()
 	end
 end)
-addStateToggle(pageMain, "Auto Music", "Music", 6, function(enabled)
+addStateToggle(pageMain, "Auto Music", "Music", 7, function(enabled)
 	_G.MusicianAutoPlay = enabled
 end)
-addStateToggle(pageMain, "Auto Speed", "Speed", 7, function(enabled)
+addStateToggle(pageMain, "Auto Speed", "Speed", 8, function(enabled)
 	if enabled and Player.Character then
 		task.spawn(setupSpeed, Player.Character)
 	elseif not enabled and speedConnection then
@@ -1578,6 +1735,13 @@ local function scanZombieESP()
 end
 
 local espTimer = 0
+RunService.RenderStepped:Connect(function()
+	if not gui.Parent then return end
+	if State.FovEnabled then
+		applyCameraFov(currentFov)
+	end
+end)
+
 RunService.Heartbeat:Connect(function(dt)
 	if not gui.Parent then return end
 
@@ -1654,9 +1818,11 @@ gui.Destroying:Connect(function()
 	State.KillAura = false
 	State.InfCharge = false
 	State.Hitbox = false
+	State.FovEnabled = false
 	State.Repair = false
 	State.AutoPush = false
 	State.Speed = false
+	applyCameraFov(DEFAULT_FOV)
 	v12RespawnGen += 1
 	InfLifecycleGeneration += 1
 	InfScanGeneration += 1
